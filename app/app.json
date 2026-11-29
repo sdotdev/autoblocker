@@ -1,0 +1,20 @@
+{
+  "$schema": ".exact/checkout/scripts/app.schema.json",
+  "name": "Auto Time-Blocker",
+  "short_name": "Auto Time-Blocker",
+  "id": "com.autoblocker.timeblocker",
+  "start_url": "/",
+  "display": "standalone",
+  "app": {
+    "id": "com.autoblocker.timeblocker",
+    "name": "Auto Time-Blocker"
+  },
+  "host": {
+    "web": {}
+  },
+  "deploy": {
+    "store": {
+      "web": "0"
+    }
+  }
+}
