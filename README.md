@@ -42,7 +42,7 @@ Not in yet: goals have a planner and tests but no screen, there is no calendar i
 
 ## Deploy (Vercel)
 
-`site/` is the static web build that Vercel serves, with `vercel.json` for the app's routes. After changing `app/`:
+`site/` is the static web build. The root `vercel.json` points Vercel at it (no build step) and routes the app's pages, so import the repo root. After changing `app/`:
 
 ```sh
 ./scripts/build-site.sh   # rebuild site/ from app/
