@@ -40,6 +40,15 @@ bun exact.mjs verify     # build, run app.test.contract, check light/dark and wi
 
 Not in yet: goals have a planner and tests but no screen, there is no calendar import, and cloud sync is not built.
 
+## Deploy (Vercel)
+
+`site/` is the static web build that Vercel serves, with `vercel.json` for the app's routes. After changing `app/`:
+
+```sh
+./scripts/build-site.sh   # rebuild site/ from app/
+git add site && git commit && git push
+```
+
 ## Platforms
 
 Web works from any machine. iOS builds need macOS with Xcode, or Exact Build in the cloud.

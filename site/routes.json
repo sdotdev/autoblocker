@@ -1,0 +1,65 @@
+{
+  "routes": [
+    {
+      "name": "home",
+      "pattern": "/",
+      "render": "client",
+      "notfound": false
+    },
+    {
+      "name": "why",
+      "pattern": "/why/:id",
+      "render": "client",
+      "notfound": false
+    },
+    {
+      "name": "tomorrow",
+      "pattern": "/tomorrow",
+      "render": "client",
+      "notfound": false
+    },
+    {
+      "name": "homework",
+      "pattern": "/homework",
+      "render": "client",
+      "notfound": false
+    },
+    {
+      "name": "settings",
+      "pattern": "/settings",
+      "render": "client",
+      "notfound": false
+    },
+    {
+      "name": "timetable",
+      "pattern": "/timetable",
+      "render": "client",
+      "notfound": false
+    },
+    {
+      "name": "anchor",
+      "pattern": "/timetable/edit",
+      "render": "client",
+      "notfound": false
+    },
+    {
+      "name": "notfound",
+      "pattern": "",
+      "render": "client",
+      "notfound": true
+    }
+  ],
+  "files": {
+    "picker-glue.js": "picker-glue-4e2EZNMk.js",
+    "storage-request.js": "storage-request-VXtziSJK.js",
+    "style.css": "style-6AooPCxK.css",
+    "app.js": "app-DhfiRQf-.js",
+    "canvas-capture-CNn22Ytn.js": "canvas-capture-CNn22Ytn.js",
+    "ext-notifications-BvDhS6Ee.js": "ext-notifications-BvDhS6Ee.js",
+    "fragment-DJXSlmXC.js": "fragment-DJXSlmXC.js",
+    "input-glue-BPLcnjH9.js": "input-glue-BPLcnjH9.js",
+    "storage-environment-B4EaMxRs.js": "storage-environment-B4EaMxRs.js",
+    "symbol-roles-t-avUqIW.js": "symbol-roles-t-avUqIW.js",
+    "ts-sqlite-Dl8MTQqX.js": "ts-sqlite-Dl8MTQqX.js"
+  }
+}
