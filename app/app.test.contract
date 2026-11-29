@@ -142,3 +142,33 @@ test "a fresh start is one tap and leaves nothing marked late"
   clock settle
   expect tree has "focus"
   expect text "line" == "Next: Wind down at 10:15 pm"
+
+test "reminders turn on once permission is granted and off again with one tap"
+  epoch "2026-11-30T09:30:00Z"
+  time-zone "UTC"
+  prefer permission.notifications granted
+  clock data
+  tap "open-settings"
+  clock settle
+  expect state settings.alerts == false
+  tap "set-reminders"
+  clock data
+  clock settle
+  expect state settings.alerts == true
+  tap "set-reminders"
+  clock data
+  clock settle
+  expect state settings.alerts == false
+
+test "refused permission leaves reminders off and says where to change it"
+  epoch "2026-11-30T09:30:00Z"
+  time-zone "UTC"
+  prefer permission.notifications denied
+  clock data
+  tap "open-settings"
+  clock settle
+  tap "set-reminders"
+  clock data
+  clock settle
+  expect state settings.alerts == false
+  expect text "reminder-note" == "Notifications are off for this app in your system settings."

@@ -1,0 +1,15 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "app",
+      "dependencies": {
+        "@exact/notifications": "file:.exact/checkout/packages/notifications",
+      },
+    },
+  },
+  "packages": {
+    "@exact/notifications": ["@exact/notifications@file:.exact/checkout/packages/notifications", {}],
+  }
+}

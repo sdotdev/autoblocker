@@ -67,6 +67,10 @@ export async function load(db: Db): Promise<State> {
     notes: json('notes', []),
     approvedDay: json('approvedDay', -1),
     nextId: json('nextId', 1),
+    alertsOn: json('alertsOn', false),
+    utcOffset: json('utcOffset', 0),
+    scheduled: json('scheduled', []),
+    alertSig: json('alertSig', ''),
   };
 }
 
@@ -79,6 +83,10 @@ export async function save(db: Db, s: State): Promise<void> {
     notes: s.notes,
     approvedDay: s.approvedDay,
     nextId: s.nextId,
+    alertsOn: s.alertsOn,
+    utcOffset: s.utcOffset,
+    scheduled: s.scheduled,
+    alertSig: s.alertSig,
   };
   await db.transaction([
     ...TABLES.filter((t) => t !== 'meta').map((t) => ({ sql: `DELETE FROM ${t}` })),

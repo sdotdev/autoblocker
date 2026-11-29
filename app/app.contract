@@ -3,6 +3,7 @@
 // Colours, fonts, controls and the safe area are left unsaid, so each platform
 // draws its own. One focal point per screen, plain words, nothing red.
 use EmptyState from "exact:content"
+use showNotification, requestNotificationPermission, notificationStatus, notificationclick, NotificationAction, NotificationEvent, NotificationStatus from "@exact/notifications"
 
 routes nav
   home "/"
@@ -113,16 +114,19 @@ component App
   state anTravel = "0"
   state anError = ""
 
-  resource today = today(localNow) as shape Today else empty()
+  resource today = today(localNow, time.utcOffset) as shape Today else empty()
   resource tomorrowPlan = tomorrow(localNow) when top(nav).name == "tomorrow" as shape Tomorrow else empty()
   resource why = whyOf(localNow, whyId) when whyId != "" as shape Why else empty()
   resource settings = settings(localNow) when top(nav).name == "settings" as shape Settings else empty()
+  resource permission = notificationStatus() when top(nav).name == "settings" as shape NotificationStatus else empty()
   resource anchorList = anchors(localNow) when top(nav).name == "timetable" or top(nav).name == "anchor" as shape Anchor[] else empty()
 
   mutation changed as shape Reply queue refreshes today, tomorrowPlan, why
   mutation added as shape Reply refreshes today, tomorrowPlan then afterAdd
   mutation approved as shape Reply refreshes today, tomorrowPlan then afterApprove
   mutation ruleSaved as shape Reply queue refreshes settings, today, tomorrowPlan
+  mutation asked as shape NotificationStatus then afterAsked
+  mutation remindersSaved as shape Reply queue refreshes settings, today
   mutation anchorSaved as shape Reply refreshes anchorList, today, tomorrowPlan then afterAnchor
   mutation anchorRemoved as shape Reply queue refreshes anchorList, today, tomorrowPlan
 
@@ -202,6 +206,36 @@ component App
     send ruleSaved = saveRules(localNow, settings.wake, `${settings.sleepHours}`, v, `${settings.windDownMin}`, settings.preview)
   action setWind(v: string)
     send ruleSaved = saveRules(localNow, settings.wake, `${settings.sleepHours}`, `${settings.unwindMin}`, v, settings.preview)
+  // Reminders ask the system once, from this switch, and the app never asks again by itself.
+  action setReminders(on: bool)
+    if on
+      send asked = requestNotificationPermission()
+    else
+      send remindersSaved = setReminders(localNow, false)
+  action afterAsked
+    send remindersSaved = setReminders(localNow, match asked { case some(a) => a.state == "granted", case none => false })
+  // The buttons on a notification. The host registers every list written here, and
+  // app.ts posts with the same lists, so this action is never pressed: it declares them.
+  action declareButtons
+    showNotification(title="Still on this?", tag="still", actions=[NotificationAction(action="+15", title="+15 min", foreground=false, destructive=false, authenticationRequired=false, placeholder=none), NotificationAction(action="+30", title="+30 min", foreground=false, destructive=false, authenticationRequired=false, placeholder=none), NotificationAction(action="done", title="Done", foreground=false, destructive=false, authenticationRequired=false, placeholder=none)])
+    showNotification(title="Any homework?", tag="homework", actions=[NotificationAction(action="homework", title="Add homework", foreground=true, destructive=false, authenticationRequired=false, placeholder=none)])
+    showNotification(title="Tomorrow is ready", tag="preview", actions=[NotificationAction(action="approve", title="Looks good", foreground=false, destructive=false, authenticationRequired=false, placeholder=none)])
+  // A tap on a button from outside the app: the same events as the buttons inside it.
+  action clicked(tag: string, e: NotificationEvent)
+    match e.action
+      case some(a)
+        if a == "+15"
+          send changed = runOver(localMinutes(time, performanceNow()), 15)
+        if a == "+30"
+          send changed = runOver(localMinutes(time, performanceNow()), 30)
+        if a == "done"
+          send changed = finishRunning(localMinutes(time, performanceNow()))
+        if a == "approve"
+          send approved = approve(localMinutes(time, performanceNow()))
+        if a == "homework"
+          nav = push(nav, "/homework")
+      case none
+        now = performanceNow()
   action setPreview(v: string)
     send ruleSaved = saveRules(localNow, settings.wake, `${settings.sleepHours}`, `${settings.unwindMin}`, `${settings.windDownMin}`, v)
 
@@ -252,7 +286,7 @@ component App
     send anchorRemoved = removeAnchor(localNow, id)
 
   view
-    main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow testId="app" width="100%" height="100%"
+    main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow notificationclick=clicked testId="app" width="100%" height="100%"
       for e in stack(nav) key=e.id
         if e.name == "home"
           column navigationKey=`${e.id}` navigationScroll="day" position="absolute" inset=0 display="flex" flex-direction="column"
@@ -396,7 +430,7 @@ component App
                   text `Lights out at ${settings.lightsOut}. Sleep is never moved.`
               section
                 row
-                  text "Relax after school or work"
+                  text "Relax afterwards"
                   input type="number" value=`${settings.unwindMin}` change=setUnwind min=0 max=120 step=5 aria-label="Minutes to relax" testId="set-unwind"
                 row
                   text "Wind down"
@@ -406,6 +440,12 @@ component App
                   input type="time" value=settings.preview change=setPreview aria-label="Preview time" testId="set-preview"
                 footer
                   text ruleError testId="rule-error"
+              section
+                row
+                  text "Reminders"
+                  input type="checkbox" switch checked=settings.alerts change=setReminders aria-label="Reminders" testId="set-reminders"
+                footer
+                  text (permission.state == "denied" ? "Notifications are off for this app in your system settings." : "A nudge when a block ends, and the night before. One tap each.") testId="reminder-note"
               section
                 link href=path("timetable") testId="open-timetable"
                   text "Timetable" flex=1

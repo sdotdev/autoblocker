@@ -27,6 +27,19 @@ bun exact.mjs web        # dev server at http://127.0.0.1:8765/
 bun exact.mjs verify     # build, run app.test.contract, check light/dark and widths
 ```
 
+## What it does
+
+- **Running over**: one tap and everything after now is re-planned. Travel and relax time give way first, a fixed
+  class never moves, and sleep is never cut: work that does not fit rolls to tomorrow, without a red mark.
+- **Why is this here?** Every block says why, in plain words ("Moved because Maths ran 15 minutes over.").
+- **Homework**: subject, due date and a rough size. The planner finds the slot.
+- **Tomorrow**: the night-before preview with one "Looks good" tap.
+- **Reminders** (off until asked): a check-in after each class, "still on this?" when a block ends, the preview, and
+  wind-down. Capped at four questions a day.
+- Everything is stored in SQLite on the device. No account, no server.
+
+Not in yet: goals have a planner and tests but no screen, there is no calendar import, and cloud sync is not built.
+
 ## Platforms
 
 Web works from any machine. iOS builds need macOS with Xcode, or Exact Build in the cloud.

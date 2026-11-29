@@ -23,6 +23,13 @@ export interface State {
   /** The last day whose tomorrow the person approved. */
   approvedDay: number;
   nextId: number;
+  /** Reminders the person turned on. Off until they ask: the app never prompts by itself. */
+  alertsOn: boolean;
+  /** The zone's offset in minutes east, last seen, so a save can turn a plan into clock times. */
+  utcOffset: number;
+  /** Tags of the notifications handed to the system, and a signature of what they say. */
+  scheduled: string[];
+  alertSig: string;
 }
 
 export function emptyState(rules: Rules): State {
@@ -38,6 +45,10 @@ export function emptyState(rules: Rules): State {
     notes: [],
     approvedDay: -1,
     nextId: 1,
+    alertsOn: false,
+    utcOffset: 0,
+    scheduled: [],
+    alertSig: '',
   };
 }
 
@@ -127,6 +138,12 @@ export function finish(state: State, blockId: string, now: number): State {
   }
   const locked = [...state.locked.filter((x) => x.id !== b.id), done];
   return reflow({ ...state, tasks, locked }, now, `${b.label} is done`);
+}
+
+/** "Done" from a notification: whatever is running, or ended in the last half hour. */
+export function finishRunning(state: State, now: number): State {
+  const cur = currentBlock(state.blocks, now) ?? lastEnded(state.blocks, now);
+  return cur ? finish(state, cur.id, now) : reflow(state, now);
 }
 
 /** A class did not happen. */
