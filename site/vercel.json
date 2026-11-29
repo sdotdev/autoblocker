@@ -1,0 +1,18 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "cleanUrls": false,
+  "rewrites": [
+    { "source": "/why/:id", "destination": "/shell.html" },
+    { "source": "/tomorrow", "destination": "/shell.html" },
+    { "source": "/homework", "destination": "/shell.html" },
+    { "source": "/settings", "destination": "/shell.html" },
+    { "source": "/timetable", "destination": "/shell.html" },
+    { "source": "/timetable/edit", "destination": "/shell.html" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)-([A-Za-z0-9_-]{8})\\.(js|css)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+# Local checkout of expo/exact; the app references it by path (see README).
+exact-framework/
+
+# The taste-skill is restored from app/skills-lock.json (see README).
+app/.agents/
+app/.claude/

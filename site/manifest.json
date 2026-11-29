@@ -1,0 +1,8 @@
+{
+  "name": "Auto Time-Blocker",
+  "short_name": "Auto Time-Blocker",
+  "id": "com.autoblocker.timeblocker",
+  "start_url": "/",
+  "display": "standalone",
+  "lang": "en"
+}
