@@ -1,24 +1,473 @@
-// Auto Time-Blocker: the view. app.ts answers what it asks for. Colours, fonts,
-// sizes and the safe area are left unsaid, so each platform supplies its own:
-// the header is the navigation bar, its heading the title, its button a bar item.
-shape Greeting
-  text: string
+// Auto Time-Blocker: the view. Every decision about the day is made by the engine
+// in engine/, reached through app.ts; this file only shows it and sends taps back.
+// Colours, fonts, controls and the safe area are left unsaid, so each platform
+// draws its own. One focal point per screen, plain words, nothing red.
+use EmptyState from "exact:content"
 
 routes nav
   home "/"
+    why "/why/:id"
+    tomorrow "/tomorrow"
+    homework "/homework"
+    settings "/settings"
+    timetable "/timetable"
+    anchor "/timetable/edit"
+
+shape Time
+  epochAtZero: number
+  utcOffset: number
+
+shape Reply
+  ok: bool
+  error: string
+
+shape Block
+  id: string
+  kind: string
+  label: string
+  start: string
+  end: string
+  minutes: number
+  state: string
+  locked: bool
+
+shape Today
+  date: string
+  focus: string
+  line: string
+  currentId: string
+  sleeping: bool
+  note: string
+  blocks: Block[]
+  tomorrowCount: number
+  tomorrowApproved: bool
+  setup: bool
+
+shape Tomorrow
+  date: string
+  blocks: Block[]
+  summary: string
+  approved: bool
+
+shape Why
+  id: string
+  label: string
+  kind: string
+  when: string
+  reason: string
+  action: string
+  found: bool
+
+shape Settings
+  wake: string
+  sleepHours: number
+  unwindMin: number
+  windDownMin: number
+  preview: string
+  lightsOut: string
+  alerts: bool
+
+shape Anchor
+  id: string
+  title: string
+  type: string
+  days: string
+  time: string
+  dayList: number[]
+  startText: string
+  endText: string
+  before: number
+  after: number
+
+// The engine counts minutes in the person's own time: minutes since 1970 plus their zone's offset.
+fn localMinutes(t: Time, perf: number): number = floor((t.epochAtZero + perf) / 60000) + t.utcOffset
+
+// Travel, relax, wind-down, sleep and anything already over sit back so the day's work reads first.
+fn quiet(b: Block): bool = b.state == "past" or b.kind == "buffer" or b.kind == "rest"
+
+fn dayName(d: number): string = d == 0 ? "Sunday" : d == 1 ? "Monday" : d == 2 ? "Tuesday" : d == 3 ? "Wednesday" : d == 4 ? "Thursday" : d == 5 ? "Friday" : "Saturday"
+
+fn dayLetter(d: number): string = d == 1 ? "M" : d == 3 ? "W" : d == 5 ? "F" : d == 0 or d == 6 ? "S" : "T"
+
+fn plural(n: number, one: string, many: string): string = n == 1 ? `1 ${one}` : `${n} ${many}`
 
 component App
-  resource greeting = greeting("Auto Time-Blocker") as shape Greeting
-  state liked = false
-  action like
-    liked = not liked
+  state now = 0
+  resource time = exactTime() as shape Time
+  derive localNow = localMinutes(time, now)
+
+  // Homework sheet.
+  state hwSubject = ""
+  state hwTask = ""
+  state hwDue = ""
+  state hwSize = "medium"
+  state hwError = ""
+
+  // Class or shift sheet.
+  state anId = ""
+  state anTitle = ""
+  state anType = "class"
+  state anDays = [1, 2, 3, 4, 5]
+  state anStart = "08:30"
+  state anEnd = "15:30"
+  state anTravel = "0"
+  state anError = ""
+
+  resource today = today(localNow) as shape Today else empty()
+  resource tomorrowPlan = tomorrow(localNow) when top(nav).name == "tomorrow" as shape Tomorrow else empty()
+  resource why = whyOf(localNow, whyId) when whyId != "" as shape Why else empty()
+  resource settings = settings(localNow) when top(nav).name == "settings" as shape Settings else empty()
+  resource anchorList = anchors(localNow) when top(nav).name == "timetable" or top(nav).name == "anchor" as shape Anchor[] else empty()
+
+  mutation changed as shape Reply queue refreshes today, tomorrowPlan, why
+  mutation added as shape Reply refreshes today, tomorrowPlan then afterAdd
+  mutation approved as shape Reply refreshes today, tomorrowPlan then afterApprove
+  mutation ruleSaved as shape Reply queue refreshes settings, today, tomorrowPlan
+  mutation anchorSaved as shape Reply refreshes anchorList, today, tomorrowPlan then afterAnchor
+  mutation anchorRemoved as shape Reply queue refreshes anchorList, today, tomorrowPlan
+
+  derive whyId = match stack(nav).filter(e => e.name == "why").at(-1) { case some(e) => e.params.id, case none => "" }
+  derive addError = match added { case some(r) => r.error, case none => "" }
+  derive ruleError = match ruleSaved { case some(r) => r.error, case none => "" }
+  derive anchorError = match anchorSaved { case some(r) => r.error, case none => "" }
+  derive hwHint = hwSubject.trim() == "" and hwTask.trim() == "" ? "Add a subject, or say what it is." : ""
+  derive anHint = anTitle.trim() == "" ? "Give it a name." : anDays.length == 0 ? "Pick at least one day." : ""
+
+  task tick mount
+    every(30000, step)
+
+  action step
+    now = performanceNow()
+
+  action back
+    nav = back(nav)
+  action follow(url: string)
+    nav = go(nav, url)
+
+  // One tap: the block in progress takes longer and everything after it moves.
+  action runOver(minutes: number)
+    now = performanceNow()
+    send changed = runOver(localMinutes(time, performanceNow()), minutes)
+  action finish
+    now = performanceNow()
+    send changed = finish(localMinutes(time, performanceNow()), today.currentId)
+  action fresh
+    now = performanceNow()
+    send changed = freshStart(localMinutes(time, performanceNow()))
+  action approve
+    now = performanceNow()
+    send approved = approve(localMinutes(time, performanceNow()))
+  action afterApprove
+    if top(nav).name == "tomorrow"
+      nav = back(nav)
+  action cancelBlock(id: string)
+    now = performanceNow()
+    send changed = cancelBlock(localMinutes(time, performanceNow()), id)
+    nav = back(nav)
+  action finishBlock(id: string)
+    now = performanceNow()
+    send changed = finish(localMinutes(time, performanceNow()), id)
+    nav = back(nav)
+
+  action openHomework
+    hwSubject = ""
+    hwTask = ""
+    hwSize = "medium"
+    hwError = ""
+    hwDue = formatDate(time.epochAtZero + performanceNow() + 86400000, time.utcOffset, "iso")
+    nav = push(nav, "/homework")
+  action editSubject(v: string)
+    hwSubject = v
+  action editTask(v: string)
+    hwTask = v
+  action editDue(v: string)
+    hwDue = v
+  action pickSize(v: string)
+    hwSize = v
+  action saveHomework
+    if hwHint == "" and not pending(added)
+      now = performanceNow()
+      send added = addHomework(localMinutes(time, performanceNow()), hwSubject, hwTask, hwDue, hwSize)
+  action afterAdd
+    hwError = addError
+    if addError == "" and top(nav).name == "homework"
+      nav = back(nav)
+
+  // Settings save as they change, as the platform's own do.
+  action setWake(v: string)
+    send ruleSaved = saveRules(localNow, v, `${settings.sleepHours}`, `${settings.unwindMin}`, `${settings.windDownMin}`, settings.preview)
+  action setSleep(v: string)
+    send ruleSaved = saveRules(localNow, settings.wake, v, `${settings.unwindMin}`, `${settings.windDownMin}`, settings.preview)
+  action setUnwind(v: string)
+    send ruleSaved = saveRules(localNow, settings.wake, `${settings.sleepHours}`, v, `${settings.windDownMin}`, settings.preview)
+  action setWind(v: string)
+    send ruleSaved = saveRules(localNow, settings.wake, `${settings.sleepHours}`, `${settings.unwindMin}`, v, settings.preview)
+  action setPreview(v: string)
+    send ruleSaved = saveRules(localNow, settings.wake, `${settings.sleepHours}`, `${settings.unwindMin}`, `${settings.windDownMin}`, v)
+
+  action newAnchor
+    anId = ""
+    anTitle = ""
+    anType = "class"
+    anDays = [1, 2, 3, 4, 5]
+    anStart = "08:30"
+    anEnd = "15:30"
+    anTravel = "0"
+    anError = ""
+    nav = push(nav, "/timetable/edit")
+  action editAnchor(id: string)
+    match first(anchorList.filter(a => a.id == id))
+      case some(a)
+        anId = a.id
+        anTitle = a.title
+        anType = a.type
+        anDays = a.dayList
+        anStart = a.startText
+        anEnd = a.endText
+        anTravel = `${a.before}`
+        anError = ""
+        nav = push(nav, "/timetable/edit")
+      case none
+        anError = ""
+  action editTitle(v: string)
+    anTitle = v
+  action pickType(v: string)
+    anType = v
+  action toggleDay(d: number)
+    anDays = anDays.includes(d) ? anDays.filter(x => x != d) : anDays.concat([d])
+  action editStart(v: string)
+    anStart = v
+  action editEnd(v: string)
+    anEnd = v
+  action editTravel(v: string)
+    anTravel = v
+  action saveAnchor
+    if anHint == "" and not pending(anchorSaved)
+      send anchorSaved = saveAnchor(localNow, anId, anTitle, anType, anDays.map(d => d.toString()).join(","), anStart, anEnd, anTravel, anTravel)
+  action afterAnchor
+    anError = anchorError
+    if anchorError == "" and top(nav).name == "anchor"
+      nav = back(nav)
+  action removeAnchor(id: string)
+    send anchorRemoved = removeAnchor(localNow, id)
+
   view
-    main testId="root" navigationKey=`${top(nav).id}` width="100%" height="100%"
+    main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow testId="app" width="100%" height="100%"
       for e in stack(nav) key=e.id
-        column navigationKey=`${e.id}` navigationScroll="content" position="absolute" inset=0 display="flex" flex-direction="column"
-          header display="flex" align-items="center"
-            text "Auto Time-Blocker" role="heading" aria-level=1 flex=1
-            button press=like aria-label=(liked ? "Unlike" : "Like") testId="like"
-              image (liked ? "symbol:heart-fill" : "symbol:heart")
-          scroll id="content" flex=1 min-height=0 padding=16
-            text greeting.text testId="greeting"
+        if e.name == "home"
+          column navigationKey=`${e.id}` navigationScroll="day" position="absolute" inset=0 display="flex" flex-direction="column"
+            header display="flex" align-items="center" gap=8 padding="8px 16px"
+              text "Today" role="heading" aria-level=1 flex=1 testId="title"
+              button press=openHomework aria-label="Add homework" testId="add-homework"
+                image "symbol:add"
+              link href=path("settings") aria-label="Settings" testId="open-settings"
+                image "symbol:settings"
+            list id="day" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              section
+                column align-items="center" gap=8 padding="24px 16px" testId="focus-card"
+                  text today.date font="-exact-footnote" color="-exact-secondary-label" testId="date"
+                  text today.focus font="-exact-large-title" testId="focus"
+                  text today.line color="-exact-secondary-label" testId="line"
+                  if today.note != ""
+                    text today.note font="-exact-footnote" color="-exact-secondary-label" testId="note"
+                  if not today.sleeping
+                    button press=runOver(15) buttonStyle="filled" testId="running-over"
+                      text "Running over"
+                    row gap=12 flex-wrap="wrap" justify-content="center"
+                      button press=runOver(30) buttonStyle="bordered" testId="plus-30"
+                        text "+30 min"
+                      button press=finish buttonStyle="bordered" disabled=(today.currentId == "") testId="done"
+                        text "Done"
+              if today.setup
+                section
+                  link href=path("timetable") testId="setup"
+                    text "Add your classes and work" flex=1
+                    image "symbol:forward-chevron"
+              section
+                for b in today.blocks key=b.id
+                  link href=path("why", b.id) testId=`block-${b.id}`
+                    column flex=1 min-width=0 align-items="flex-start"
+                      text b.label font=(b.state == "now" ? "-exact-headline" : "-exact-body")
+                        color=(quiet(b) ? "-exact-secondary-label" : "-exact-label")
+                      text `${b.start} to ${b.end}` font="-exact-footnote" font-variant-numeric="tabular-nums" color="-exact-secondary-label"
+                    image "symbol:forward-chevron"
+              section
+                link href=path("tomorrow") testId="open-tomorrow"
+                  text "Tomorrow" flex=1
+                  text (today.tomorrowApproved ? "Approved" : plural(today.tomorrowCount, "thing", "things")) color="-exact-secondary-label" testId="tomorrow-count"
+                  image "symbol:forward-chevron"
+                button press=fresh testId="fresh-start"
+                  text "Start the rest of today fresh"
+                footer
+                  text "Nothing here is late. What you miss moves on by itself."
+
+        if e.name == "why"
+          column navigationKey=`${e.id}` navigationScroll="why-list" position="absolute" inset=0 display="flex" flex-direction="column"
+            header display="flex" align-items="center" padding="8px 16px"
+              text "Why is this here?" role="heading" aria-level=2
+            if why.found
+              list id="why-list" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+                section
+                  column gap=4 padding=16
+                    text why.label font="-exact-title3" testId="why-label"
+                    text why.when color="-exact-secondary-label" testId="why-when"
+                section
+                  row padding-top=10 padding-bottom=10
+                    text why.reason flex=1 min-width=0 testId="why-reason"
+                if why.action == "done"
+                  section
+                    column align-items="center" padding=16
+                      button press=finishBlock(why.id) buttonStyle="filled" testId="why-done"
+                        text "Done"
+                if why.action == "cancel"
+                  section
+                    button press=cancelBlock(why.id) testId="why-cancel"
+                      text "This did not happen"
+                    footer
+                      text "The day is planned again without it."
+            else if not pending(why)
+              EmptyState(symbol="symbol:calendar", title="Gone", message="The plan moved on since you opened this.")
+                button press=back buttonStyle="filled" testId="why-back"
+                  text "Back"
+
+        if e.name == "tomorrow"
+          column navigationKey=`${e.id}` navigationScroll="tomorrow-list" position="absolute" inset=0 display="flex" flex-direction="column"
+            header display="flex" align-items="center" padding="8px 16px"
+              text "Tomorrow" role="heading" aria-level=2 flex=1
+            list id="tomorrow-list" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              section
+                column gap=4 padding=16
+                  text tomorrowPlan.date font="-exact-title3" testId="tomorrow-date"
+                  text tomorrowPlan.summary color="-exact-secondary-label" testId="tomorrow-summary"
+              section
+                for b in tomorrowPlan.blocks key=b.id
+                  link href=path("why", b.id) testId=`tomorrow-${b.id}`
+                    column flex=1 min-width=0 align-items="flex-start"
+                      text b.label color=(quiet(b) ? "-exact-secondary-label" : "-exact-label")
+                      text `${b.start} to ${b.end}` font="-exact-footnote" font-variant-numeric="tabular-nums" color="-exact-secondary-label"
+                    image "symbol:forward-chevron"
+              section
+                column align-items="center" padding=16
+                  button press=approve buttonStyle="filled" disabled=(tomorrowPlan.approved or pending(approved)) testId="approve"
+                    text (tomorrowPlan.approved ? "Approved" : "Looks good")
+
+        if e.name == "homework"
+          column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="homework-form" position="absolute" inset=0 display="flex" flex-direction="column"
+            header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+              button id="back" press=back aria-label="Cancel" testId="homework-cancel"
+                image "symbol:close"
+              text "Homework" role="heading"
+              button press=saveHomework buttonStyle="bordered-prominent" aria-label="Save" disabled=(hwHint != "" or pending(added)) testId="homework-save"
+                image "symbol:checkmark"
+            list id="homework-form" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              section
+                row
+                  input value=hwSubject input=editSubject placeholder="Subject" aria-label="Subject" autocapitalize="words" autofocus=true flex=1 min-width=0 testId="hw-subject"
+                row
+                  input value=hwTask input=editTask submit=saveHomework placeholder="What is it? (optional)" aria-label="What is it" flex=1 min-width=0 testId="hw-task"
+                footer
+                  text (hwError != "" ? hwError : hwHint) testId="hw-hint"
+              section
+                row
+                  text "Due"
+                  input type="date" value=hwDue change=editDue aria-label="Due" testId="hw-due"
+                row
+                  text "Size"
+                  select value=hwSize change=pickSize aria-label="Size" testId="hw-size"
+                    option "Quick" value="quick"
+                    option "Medium" value="medium"
+                    option "Big" value="big"
+                footer
+                  text "Quick is about 15 minutes, medium 30, big an hour."
+
+        if e.name == "settings"
+          column navigationKey=`${e.id}` navigationScroll="settings-list" position="absolute" inset=0 display="flex" flex-direction="column"
+            header display="flex" align-items="center" padding="8px 16px"
+              text "Settings" role="heading" aria-level=2
+            list id="settings-list" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              section
+                row
+                  text "Wake up"
+                  input type="time" value=settings.wake change=setWake aria-label="Wake up" testId="set-wake"
+                row
+                  text "Sleep"
+                  input type="number" value=`${settings.sleepHours}` change=setSleep min=4 max=12 step=1 aria-label="Hours of sleep" testId="set-sleep"
+                footer
+                  text `Lights out at ${settings.lightsOut}. Sleep is never moved.`
+              section
+                row
+                  text "Relax after school or work"
+                  input type="number" value=`${settings.unwindMin}` change=setUnwind min=0 max=120 step=5 aria-label="Minutes to relax" testId="set-unwind"
+                row
+                  text "Wind down"
+                  input type="number" value=`${settings.windDownMin}` change=setWind min=0 max=120 step=5 aria-label="Minutes to wind down" testId="set-wind"
+                row
+                  text "Preview tomorrow at"
+                  input type="time" value=settings.preview change=setPreview aria-label="Preview time" testId="set-preview"
+                footer
+                  text ruleError testId="rule-error"
+              section
+                link href=path("timetable") testId="open-timetable"
+                  text "Timetable" flex=1
+                  image "symbol:forward-chevron"
+
+        if e.name == "timetable"
+          column navigationKey=`${e.id}` navigationScroll="timetable-list" position="absolute" inset=0 display="flex" flex-direction="column"
+            header display="flex" align-items="center" gap=8 padding="8px 16px"
+              text "Timetable" role="heading" aria-level=2 flex=1
+              button press=newAnchor aria-label="Add" testId="add-anchor"
+                image "symbol:add"
+            if anchorList.length == 0 and not pending(anchorList)
+              EmptyState(symbol="symbol:calendar", title="No classes yet", message="Add classes or work. Everything else is planned around them.")
+                button press=newAnchor buttonStyle="filled" testId="empty-add-anchor"
+                  text "Add one"
+            else
+              list id="timetable-list" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+                section
+                  for a in anchorList key=a.id
+                    button press=editAnchor(a.id) delete=removeAnchor(a.id) testId=`anchor-${a.id}`
+                      column flex=1 min-width=0 align-items="flex-start"
+                        text a.title
+                        text `${a.days}, ${a.time}` font="-exact-footnote" color="-exact-secondary-label"
+
+        if e.name == "anchor"
+          column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="anchor-form" position="absolute" inset=0 display="flex" flex-direction="column"
+            header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+              button id="back" press=back aria-label="Cancel" testId="anchor-cancel"
+                image "symbol:close"
+              text (anId == "" ? "New" : "Edit") role="heading"
+              button press=saveAnchor buttonStyle="bordered-prominent" aria-label="Save" disabled=(anHint != "" or pending(anchorSaved)) testId="anchor-save"
+                image "symbol:checkmark"
+            list id="anchor-form" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              section
+                row
+                  input value=anTitle input=editTitle placeholder="Maths, Shift, Gym" aria-label="Name" autocapitalize="words" autofocus=true flex=1 min-width=0 testId="an-title"
+                row
+                  text "Type"
+                  select value=anType change=pickType aria-label="Type" testId="an-type"
+                    option "Class" value="class"
+                    option "Work" value="work"
+                    option "Other" value="other"
+                footer
+                  text (anchorError != "" ? anchorError : anHint) testId="an-hint"
+              section
+                header
+                  text "Days"
+                row gap=6 flex-wrap="wrap" role="group" aria-label="Days"
+                  for d in [1, 2, 3, 4, 5, 6, 0] key=d
+                    button aria-pressed=anDays.includes(d) aria-label=dayName(d) buttonStyle=(anDays.includes(d) ? "filled" : "bordered")
+                      press=toggleDay(d) testId=`day-${d}`
+                      text dayLetter(d)
+              section
+                row
+                  text "Starts"
+                  input type="time" value=anStart change=editStart aria-label="Starts" testId="an-start"
+                row
+                  text "Ends"
+                  input type="time" value=anEnd change=editEnd aria-label="Ends" testId="an-end"
+              section
+                row
+                  text "Travel each way"
+                  input type="number" value=anTravel change=editTravel min=0 max=120 step=5 aria-label="Minutes to travel each way" testId="an-travel"
+                footer
+                  text "Travel shrinks first when the day is tight."

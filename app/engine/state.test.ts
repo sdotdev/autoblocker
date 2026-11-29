@@ -141,6 +141,15 @@ describe('finishing, cancelling, starting fresh', () => {
 });
 
 describe('the planned week', () => {
+  test('a reason stays put across saves until the block moves again', () => {
+    let s = start();
+    s = runOver(s, label(s, 'Worksheet')!.start + 10, 30);
+    const why = label(s, 'Essay')!.reason;
+    expect(why).toContain('Moved because');
+    const later = reflow(s, label(s, 'Worksheet')!.start + 20); // time passes, nothing changes
+    expect(label(later, 'Essay')!.reason).toBe(why);
+  });
+
   test('is a pure function of the inputs: throwing the blocks away changes nothing', () => {
     const s0 = start();
     const rebuilt = reflow({ ...s0, blocks: [] }, T(MON, '06:00'));

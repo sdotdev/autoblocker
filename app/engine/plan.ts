@@ -371,6 +371,9 @@ export function plan(day: number, rules: Rules, tasks: Task[], now: number, ctx:
       b.reason = 'Rolled forward from earlier. Nothing is lost.';
     } else if (before && before.start !== b.start) {
       b.reason = c.cause ? `Moved because ${c.cause}.` : 'Moved to make room.';
+    } else if (before && before.start === b.start && /^(Moved because|Rolled forward)/.test(before.reason)) {
+      // Unchanged since it moved: keep saying why, so a save and reload agree.
+      b.reason = before.reason;
     } else if (c.rolled.has(t.id)) {
       b.reason = 'Carried over from an earlier day. Nothing is lost.';
     } else {

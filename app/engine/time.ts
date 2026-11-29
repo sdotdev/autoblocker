@@ -89,3 +89,13 @@ export const minutesText = (n: number): string => {
   const r = n % 60;
   return r === 0 ? `${h} h` : `${h} h ${r} min`;
 };
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** "Monday 30 November". */
+export function dateLabel(day: number): string {
+  const { m, d } = civilFromDays(day);
+  return `${dayName(day)} ${d} ${MONTHS[m - 1]}`;
+}
+
+export const dayLetters = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];

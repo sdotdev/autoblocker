@@ -1,7 +1,144 @@
-test "the greeting loads"
-  expect tree has "root"
-  expect text "greeting" == "Hello from Auto Time-Blocker."
+// A Monday at 9:30 am in UTC. Each test starts with empty storage.
 
-test "the header's button likes it"
-  tap "like"
-  expect state liked == true
+test "a first launch asks for the timetable and plans nothing but the evening"
+  epoch "2026-11-30T09:30:00Z"
+  time-zone "UTC"
+  clock data
+  expect tree has "setup"
+  expect text "focus" == "Free"
+  expect text "line" == "Next: Wind down at 10:15 pm"
+
+test "a class added from the timetable becomes what is happening now"
+  epoch "2026-11-30T09:30:00Z"
+  time-zone "UTC"
+  clock data
+  tap "setup"
+  clock settle
+  expect tree has "empty-add-anchor"
+  tap "empty-add-anchor"
+  clock settle
+  expect disabled "anchor-save"
+  expect text "an-hint" == "Give it a name."
+  type "an-title" "Maths"
+  expect enabled "anchor-save"
+  type "an-start" "09:00"
+  type "an-end" "10:30"
+  tap "anchor-save"
+  clock data
+  clock settle
+  expect state anchorList.0 .title == "Maths"
+  expect state anchorList.0 .days == "Weekdays"
+  back
+  clock settle
+  expect text "focus" == "Maths"
+  expect text "line" == "Until 10:30 am"
+  expect tree missing "setup"
+
+test "a class that ends before it starts is refused, saying why"
+  epoch "2026-11-30T09:30:00Z"
+  time-zone "UTC"
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "Maths"
+  type "an-start" "10:00"
+  type "an-end" "09:00"
+  tap "anchor-save"
+  clock data
+  expect text "an-hint" == "It has to end after it starts."
+
+test "one tap on Running over moves everything after it and says why"
+  epoch "2026-11-30T09:30:00Z"
+  time-zone "UTC"
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "Maths"
+  type "an-start" "09:00"
+  type "an-end" "10:30"
+  type "an-travel" "10"
+  tap "anchor-save"
+  clock data
+  clock settle
+  back
+  clock settle
+  tap "add-homework"
+  clock settle
+  type "hw-subject" "Maths"
+  type "hw-task" "Worksheet"
+  type "hw-size" "big"
+  tap "homework-save"
+  clock data
+  clock settle
+  expect state today.blocks.4 .label == "Worksheet"
+  expect state today.blocks.4 .start == "11:10 am"
+  tap "running-over"
+  clock data
+  clock settle
+  expect text "line" == "Until 10:45 am"
+  expect state today.blocks.4 .start == "11:25 am"
+  tap "block-task:t2:20787:0"
+  clock settle
+  expect text "why-label" == "Worksheet"
+  expect text "why-reason" == "Moved because Maths ran 15 minutes over."
+
+test "homework needs a subject or a description before it can be saved"
+  epoch "2026-11-30T09:30:00Z"
+  time-zone "UTC"
+  clock data
+  tap "add-homework"
+  clock settle
+  expect disabled "homework-save"
+  expect text "hw-hint" == "Add a subject, or say what it is."
+  type "hw-subject" "French"
+  expect enabled "homework-save"
+  expect text "hw-hint" == ""
+
+test "tomorrow is approved with one tap"
+  epoch "2026-11-30T20:45:00Z"
+  time-zone "UTC"
+  clock data
+  tap "open-tomorrow"
+  clock settle
+  expect text "tomorrow-date" == "Tuesday 1 December"
+  expect enabled "approve"
+  tap "approve"
+  clock data
+  clock settle
+  expect text "tomorrow-count" == "Approved"
+
+test "settings move lights-out and sleep is never part of what gives way"
+  epoch "2026-11-30T09:30:00Z"
+  time-zone "UTC"
+  clock data
+  tap "open-settings"
+  clock settle
+  expect state settings.lightsOut == "11:00 pm"
+  type "set-sleep" "9"
+  type "set-sleep" key "Enter"
+  clock data
+  clock settle
+  expect state settings.lightsOut == "10:00 pm"
+  expect state settings.sleepHours == 9
+
+test "up past lights-out, sleep holds and the plan says so without alarm"
+  epoch "2026-11-30T23:30:00Z"
+  time-zone "UTC"
+  clock data
+  expect text "focus" == "Sleep"
+  expect text "line" == "Until 7:00 am"
+  expect text "note" == "Past lights-out. Sleep stays put and everything else moved."
+
+test "a fresh start is one tap and leaves nothing marked late"
+  epoch "2026-11-30T19:00:00Z"
+  time-zone "UTC"
+  clock data
+  tap "fresh-start"
+  clock data
+  clock settle
+  expect tree has "focus"
+  expect text "line" == "Next: Wind down at 10:15 pm"
