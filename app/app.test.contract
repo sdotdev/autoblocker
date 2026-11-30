@@ -1,118 +1,936 @@
-// A Monday at 9:30 am in UTC. Each test starts with empty storage.
+// A Monday at 10:00 am in UTC, a phone unless a test says otherwise. Each test starts with empty storage.
+// Monday 30 November 2026 is day 20787, which is how a block's id ends.
 
-test "a first launch asks for the timetable and plans nothing but the evening"
-  epoch "2026-11-30T09:30:00Z"
+test "a first launch asks for the timetable and offers the bar"
+  epoch "2026-11-30T10:00:00Z"
   time-zone "UTC"
   clock data
   expect tree has "setup"
-  expect text "focus" == "Free"
-  expect text "line" == "Next: Wind down at 10:15 pm"
+  expect tree has "composer"
+  expect text "title" == "Today"
 
-test "a class added from the timetable becomes what is happening now"
-  epoch "2026-11-30T09:30:00Z"
+test "School is one block with its lessons inside it, and the free period says what it allows"
+  epoch "2026-11-30T10:00:00Z"
   time-zone "UTC"
   clock data
   tap "setup"
   clock settle
-  expect tree has "empty-add-anchor"
   tap "empty-add-anchor"
   clock settle
-  expect disabled "anchor-save"
-  expect text "an-hint" == "Give it a name."
-  type "an-title" "Maths"
-  expect enabled "anchor-save"
-  type "an-start" "09:00"
-  type "an-end" "10:30"
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
   tap "anchor-save"
   clock data
   clock settle
-  expect state anchorList.0 .title == "Maths"
-  expect state anchorList.0 .days == "Weekdays"
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Maths"
+  type "le-start" "08:30"
+  type "le-end" "09:30"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Science"
+  type "le-start" "11:00"
+  type "le-end" "12:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "History"
+  type "le-start" "13:00"
+  type "le-end" "14:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Art"
+  type "le-start" "14:15"
+  type "le-end" "15:15"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
   back
   clock settle
-  expect text "focus" == "Maths"
-  expect text "line" == "Until 10:30 am"
-  expect tree missing "setup"
+  expect state anchorList.0 .title == "School"
+  expect state anchorList.0 .lessons.1 .title == "English"
+  expect text "focus" == "English"
+  expect text "line" == "Until 10:45 am · 45 min left"
+  expect tree has "block-anchor:a1:20787"
+  expect tree has "block-lesson:l3:20787"
+  expect tree has "block-free:a1:2:20787@720"
+  expect state cal.days.0 .containers.0 .sub == "8:30 am to 3:30 pm · 7 h"
 
-test "a class that ends before it starts is refused, saying why"
-  epoch "2026-11-30T09:30:00Z"
+test "a lesson outside its block is refused, saying why"
+  epoch "2026-11-30T10:00:00Z"
   time-zone "UTC"
   clock data
   tap "setup"
   clock settle
   tap "empty-add-anchor"
   clock settle
-  type "an-title" "Maths"
-  type "an-start" "10:00"
-  type "an-end" "09:00"
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
   tap "anchor-save"
   clock data
-  expect text "an-hint" == "It has to end after it starts."
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Early club"
+  type "le-start" "07:00"
+  type "le-end" "08:00"
+  tap "lesson-save"
+  clock data
+  expect text "le-hint" == "It has to be inside School."
 
-test "one tap on Running over moves everything after it and says why"
-  epoch "2026-11-30T09:30:00Z"
+test "typing homework with a due day adds it and says where it went, and Undo takes it back"
+  epoch "2026-11-30T10:00:00Z"
   time-zone "UTC"
   clock data
   tap "setup"
   clock settle
   tap "empty-add-anchor"
   clock settle
-  type "an-title" "Maths"
-  type "an-start" "09:00"
-  type "an-end" "10:30"
-  type "an-travel" "10"
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
   tap "anchor-save"
   clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Maths"
+  type "le-start" "08:30"
+  type "le-end" "09:30"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Science"
+  type "le-start" "11:00"
+  type "le-end" "12:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "History"
+  type "le-start" "13:00"
+  type "le-end" "14:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Art"
+  type "le-start" "14:15"
+  type "le-end" "15:15"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
   clock settle
   back
   clock settle
-  tap "add-homework"
-  clock settle
-  type "hw-subject" "Maths"
-  type "hw-task" "Worksheet"
-  type "hw-size" "big"
-  tap "homework-save"
+  type "composer" "history reading by wednesday"
+  tap "send"
   clock data
   clock settle
-  expect state today.blocks.4 .label == "Worksheet"
-  expect state today.blocks.4 .start == "11:10 am"
-  tap "running-over"
+  expect text "toast-text" == "Added \"History reading\", due Wednesday. First slot: today at 12:00 pm."
+  expect tree has "undo"
+  tap "undo"
   clock data
   clock settle
-  expect text "line" == "Until 10:45 am"
-  expect state today.blocks.4 .start == "11:25 am"
-  tap "block-task:t2:20787:0"
-  clock settle
-  expect text "why-label" == "Worksheet"
-  expect text "why-reason" == "Moved because Maths ran 15 minutes over."
+  expect text "toast-text" == "Undone."
+  expect tree missing "undo"
 
-test "homework needs a subject or a description before it can be saved"
-  epoch "2026-11-30T09:30:00Z"
+test "the gym cannot go in a lesson, and the bar says so without changing anything"
+  epoch "2026-11-30T10:00:00Z"
   time-zone "UTC"
   clock data
-  tap "add-homework"
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
+  tap "anchor-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Maths"
+  type "le-start" "08:30"
+  type "le-end" "09:30"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Science"
+  type "le-start" "11:00"
+  type "le-end" "12:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "History"
+  type "le-start" "13:00"
+  type "le-end" "14:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Art"
+  type "le-start" "14:15"
+  type "le-end" "15:15"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
+  back
+  clock settle
+  type "composer" "gym at 1:30pm"
+  tap "send"
+  clock data
+  clock settle
+  expect text "toast-text" == "Gym cannot go there. You are in History then, from 1:00 pm to 2:00 pm."
+  expect tree missing "undo"
+  expect text "composer" == ""
+
+test "nor in a free period inside school, which is for study"
+  epoch "2026-11-30T10:00:00Z"
+  time-zone "UTC"
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
+  tap "anchor-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Maths"
+  type "le-start" "08:30"
+  type "le-end" "09:30"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Science"
+  type "le-start" "11:00"
+  type "le-end" "12:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "History"
+  type "le-start" "13:00"
+  type "le-end" "14:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Art"
+  type "le-start" "14:15"
+  type "le-end" "15:15"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
+  back
+  clock settle
+  type "composer" "gym at 12:15 for 30 min"
+  tap "send"
+  clock data
+  clock settle
+  expect text "toast-text" == "Gym cannot go there. That is during School, which ends at 3:30 pm. The earliest outside it is 3:50 pm."
+
+test "after school the gym is fine"
+  epoch "2026-11-30T10:00:00Z"
+  time-zone "UTC"
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
+  tap "anchor-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Maths"
+  type "le-start" "08:30"
+  type "le-end" "09:30"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Science"
+  type "le-start" "11:00"
+  type "le-end" "12:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "History"
+  type "le-start" "13:00"
+  type "le-end" "14:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Art"
+  type "le-start" "14:15"
+  type "le-end" "15:15"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
+  back
+  clock settle
+  type "composer" "gym at 5:30pm"
+  tap "send"
+  clock data
+  clock settle
+  expect text "toast-text" == "Gym is set for today at 5:30 pm. The rest moved around it."
+  expect tree has "undo"
+
+test "one tap on +15 re-plans the lesson you are in"
+  epoch "2026-11-30T10:00:00Z"
+  time-zone "UTC"
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
+  tap "anchor-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Maths"
+  type "le-start" "08:30"
+  type "le-end" "09:30"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Science"
+  type "le-start" "11:00"
+  type "le-end" "12:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "History"
+  type "le-start" "13:00"
+  type "le-end" "14:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Art"
+  type "le-start" "14:15"
+  type "le-end" "15:15"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
+  back
+  clock settle
+  tap "chip-0"
+  clock data
+  clock settle
+  expect text "toast-text" == "English runs 15 min longer. Everything after it moved."
+  expect text "line" == "Until 11:00 am · 1 h left"
+
+test "running over can be typed instead"
+  epoch "2026-11-30T10:00:00Z"
+  time-zone "UTC"
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
+  tap "anchor-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Maths"
+  type "le-start" "08:30"
+  type "le-end" "09:30"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Science"
+  type "le-start" "11:00"
+  type "le-end" "12:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "History"
+  type "le-start" "13:00"
+  type "le-end" "14:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Art"
+  type "le-start" "14:15"
+  type "le-end" "15:15"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
+  back
+  clock settle
+  type "composer" "english ran 10 over"
+  tap "send"
+  clock data
+  clock settle
+  expect text "toast-text" == "English runs 10 min longer. Everything after it moved."
+
+test "Back, Next and the date chips move between days"
+  epoch "2026-11-30T10:00:00Z"
+  time-zone "UTC"
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
+  tap "anchor-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Maths"
+  type "le-start" "08:30"
+  type "le-end" "09:30"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Science"
+  type "le-start" "11:00"
+  type "le-end" "12:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "History"
+  type "le-start" "13:00"
+  type "le-end" "14:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Art"
+  type "le-start" "14:15"
+  type "le-end" "15:15"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
+  back
+  clock settle
+  expect text "title" == "Today"
+  tap "next"
+  clock data
+  expect text "title" == "Tomorrow"
+  expect tree has "today"
+  tap "day-3"
+  clock data
+  expect text "title" == "Thursday"
+  tap "today"
+  clock data
+  expect text "title" == "Today"
+  expect tree missing "today"
+
+test "a block opens its details, and its reason is in plain words"
+  epoch "2026-11-30T10:00:00Z"
+  time-zone "UTC"
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
+  tap "anchor-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Maths"
+  type "le-start" "08:30"
+  type "le-end" "09:30"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Science"
+  type "le-start" "11:00"
+  type "le-end" "12:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "History"
+  type "le-start" "13:00"
+  type "le-end" "14:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Art"
+  type "le-start" "14:15"
+  type "le-end" "15:15"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
+  back
+  clock settle
+  tap "block-lesson:l3:20787"
+  clock settle
+  expect text "why-label" == "English"
+  expect text "why-reason" == "English is a fixed lesson inside School."
+  back
+  clock settle
+  expect tree has "composer"
+
+test "a cancelled lesson becomes free time"
+  epoch "2026-11-30T10:00:00Z"
+  time-zone "UTC"
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
+  tap "anchor-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Maths"
+  type "le-start" "08:30"
+  type "le-end" "09:30"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Science"
+  type "le-start" "11:00"
+  type "le-end" "12:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "History"
+  type "le-start" "13:00"
+  type "le-end" "14:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Art"
+  type "le-start" "14:15"
+  type "le-end" "15:15"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
+  back
+  clock settle
+  tap "block-lesson:l4:20787"
+  clock settle
+  tap "why-cancel"
+  clock data
+  clock settle
+  expect tree missing "block-lesson:l4:20787"
+  expect tree has "block-free:a1:1:20787@645"
+
+test "on a wide window the week sits beside a sidebar, and a block opens in a panel"
+  epoch "2026-11-30T10:00:00Z"
+  time-zone "UTC"
+  size 1280x860
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
+  tap "anchor-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Maths"
+  type "le-start" "08:30"
+  type "le-end" "09:30"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Science"
+  type "le-start" "11:00"
+  type "le-end" "12:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "History"
+  type "le-start" "13:00"
+  type "le-end" "14:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Art"
+  type "le-start" "14:15"
+  type "le-end" "15:15"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
+  back
+  clock settle
+  expect tree has "sidebar"
+  expect tree has "week-head"
+  expect tree has "col-4"
+  expect text "focus" == "English"
+  tap "block-lesson:l3:20787"
+  clock settle
+  expect tree has "panel"
+  expect text "why-label" == "English"
+  tap "panel-close"
+  clock settle
+  expect tree missing "panel"
+
+test "the evening before, tomorrow is ready and approved with one tap"
+  epoch "2026-11-30T20:45:00Z"
+  time-zone "UTC"
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
+  tap "anchor-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Maths"
+  type "le-start" "08:30"
+  type "le-end" "09:30"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Science"
+  type "le-start" "11:00"
+  type "le-end" "12:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "History"
+  type "le-start" "13:00"
+  type "le-end" "14:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Art"
+  type "le-start" "14:15"
+  type "le-end" "15:15"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
+  back
+  clock settle
+  expect tree has "tomorrow-card"
+  tap "look-tomorrow"
+  clock data
+  expect text "title" == "Tomorrow"
+  tap "today"
+  clock data
+  tap "approve"
+  clock data
+  clock settle
+  expect tree missing "tomorrow-card"
+
+test "up past lights-out, sleep holds and the plan says so"
+  epoch "2026-11-30T23:30:00Z"
+  time-zone "UTC"
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
+  tap "anchor-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Maths"
+  type "le-start" "08:30"
+  type "le-end" "09:30"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Science"
+  type "le-start" "11:00"
+  type "le-end" "12:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "History"
+  type "le-start" "13:00"
+  type "le-end" "14:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Art"
+  type "le-start" "14:15"
+  type "le-end" "15:15"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
+  back
+  clock settle
+  expect text "focus" == "Sleep"
+  expect text "line" == "Until 7:00 am · 7 h 30 min of sleep left"
+
+test "homework can still be added by hand"
+  epoch "2026-11-30T10:00:00Z"
+  time-zone "UTC"
+  clock data
+  tap "open-settings"
+  clock settle
+  tap "add-homework-settings"
   clock settle
   expect disabled "homework-save"
   expect text "hw-hint" == "Add a subject, or say what it is."
   type "hw-subject" "French"
   expect enabled "homework-save"
-  expect text "hw-hint" == ""
-
-test "tomorrow is approved with one tap"
-  epoch "2026-11-30T20:45:00Z"
-  time-zone "UTC"
-  clock data
-  tap "open-tomorrow"
-  clock settle
-  expect text "tomorrow-date" == "Tuesday 1 December"
-  expect enabled "approve"
-  tap "approve"
+  tap "homework-save"
   clock data
   clock settle
-  expect text "tomorrow-count" == "Approved"
+  back
+  clock settle
+  expect tree has "composer"
 
-test "settings move lights-out and sleep is never part of what gives way"
-  epoch "2026-11-30T09:30:00Z"
+test "settings move lights-out and keep sleep protected"
+  epoch "2026-11-30T10:00:00Z"
   time-zone "UTC"
   clock data
   tap "open-settings"
@@ -123,31 +941,12 @@ test "settings move lights-out and sleep is never part of what gives way"
   clock data
   clock settle
   expect state settings.lightsOut == "10:00 pm"
-  expect state settings.sleepHours == 9
-
-test "up past lights-out, sleep holds and the plan says so without alarm"
-  epoch "2026-11-30T23:30:00Z"
-  time-zone "UTC"
-  clock data
-  expect text "focus" == "Sleep"
-  expect text "line" == "Until 7:00 am"
-  expect text "note" == "Past lights-out. Sleep stays put and everything else moved."
-
-test "a fresh start is one tap and leaves nothing marked late"
-  epoch "2026-11-30T19:00:00Z"
-  time-zone "UTC"
-  clock data
-  tap "fresh-start"
-  clock data
-  clock settle
-  expect tree has "focus"
-  expect text "line" == "Next: Wind down at 10:15 pm"
 
 test "reminders turn on once permission is granted and off again with one tap"
-  epoch "2026-11-30T09:30:00Z"
+  epoch "2026-11-30T10:00:00Z"
   time-zone "UTC"
-  prefer permission.notifications granted
   clock data
+  prefer permission.notifications granted
   tap "open-settings"
   clock settle
   expect state settings.alerts == false
@@ -161,10 +960,10 @@ test "reminders turn on once permission is granted and off again with one tap"
   expect state settings.alerts == false
 
 test "refused permission leaves reminders off and says where to change it"
-  epoch "2026-11-30T09:30:00Z"
+  epoch "2026-11-30T10:00:00Z"
   time-zone "UTC"
-  prefer permission.notifications denied
   clock data
+  prefer permission.notifications denied
   tap "open-settings"
   clock settle
   tap "set-reminders"
@@ -172,3 +971,71 @@ test "refused permission leaves reminders off and says where to change it"
   clock settle
   expect state settings.alerts == false
   expect text "reminder-note" == "Notifications are off for this app in your system settings."
+
+test "a fresh start is one tap and leaves nothing marked late"
+  epoch "2026-11-30T19:00:00Z"
+  time-zone "UTC"
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
+  tap "anchor-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Maths"
+  type "le-start" "08:30"
+  type "le-end" "09:30"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Science"
+  type "le-start" "11:00"
+  type "le-end" "12:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "History"
+  type "le-start" "13:00"
+  type "le-end" "14:00"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "Art"
+  type "le-start" "14:15"
+  type "le-end" "15:15"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
+  back
+  clock settle
+  tap "open-settings"
+  clock settle
+  tap "fresh-start-settings"
+  clock data
+  clock settle
+  back
+  clock settle
+  expect tree has "composer"

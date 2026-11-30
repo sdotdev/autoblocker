@@ -14,7 +14,7 @@
 //  7. give every block a reason in plain words
 
 import { DAY, at, clock12, dayLabel, dayOf, minuteOf, minutesText, weekday } from './time.ts';
-import type { Anchor, Block, Context, DayPlan, Deferral, Goal, Rules, Size, Task } from './types.ts';
+import type { Anchor, Block, Context, DayPlan, Deferral, Goal, Inside, Lesson, Rules, Size, Task } from './types.ts';
 
 export const DEFAULT_MINUTES: Record<Size, number> = { quick: 15, medium: 30, big: 60 };
 const SIZE_RANK: Record<Size, number> = { big: 0, medium: 1, quick: 2 };
@@ -22,6 +22,8 @@ const MAX_BLOCK = 60;
 const LONG_BLOCK = 45;
 const BREAK = 10;
 const MIN_PIECE = 25;
+/** A gap inside School shorter than this is not worth calling a free period. */
+const MIN_FREE = 10;
 const GRANULE = 5;
 
 const up = (n: number, step = GRANULE) => Math.ceil(n / step) * step;
@@ -54,6 +56,21 @@ interface Gap {
   end: number;
   /** A long block ends right before this gap, so it starts with a break. */
   breakFirst: boolean;
+  /** Only study may use this gap: a free period inside school. */
+  only?: 'study';
+}
+
+interface Container {
+  id: string;
+  start: number;
+  end: number;
+}
+
+interface LessonOccurrence {
+  lesson: Lesson;
+  start: number;
+  end: number;
+  extra: number;
 }
 
 interface Occurrence {
@@ -61,10 +78,15 @@ interface Occurrence {
   start: number;
   end: number;
   extra: number;
+  lessons: LessonOccurrence[];
 }
 
 interface Layout {
   fixed: Block[];
+  /** Ids of blocks that are drawn but are not busy time: a container and its free periods. */
+  through: Set<string>;
+  windows: { start: number; end: number }[];
+  containers: Container[];
   windowEnd: number;
   shrunk: boolean;
 }
@@ -91,13 +113,38 @@ export function plan(day: number, rules: Rules, tasks: Task[], now: number, ctx:
   const notes: string[] = [];
 
   const occurrences: Occurrence[] = c.anchors
-    .filter((a) => a.days.includes(weekday(day)) && !c.cancelled.includes(`${a.id}@${day}`))
-    .map((a) => ({
-      anchor: a,
-      start: at(day, a.startMin),
-      end: at(day, a.endMin),
-      extra: c.extensions[`${a.id}@${day}`] ?? 0,
-    }))
+    .filter(
+      (a) =>
+        (a.date !== undefined ? a.date === day : a.days.includes(weekday(day))) && !c.cancelled.includes(`${a.id}@${day}`),
+    )
+    .map((a) => {
+      const lessons: LessonOccurrence[] = (a.lessons ?? [])
+        .filter((l) => (l.days ?? a.days).includes(weekday(day)) && !c.cancelled.includes(`${l.id}@${day}`))
+        .map((l) => ({
+          lesson: l,
+          start: at(day, l.startMin),
+          end: at(day, l.endMin),
+          extra: c.extensions[`${l.id}@${day}`] ?? 0,
+        }))
+        .sort((x, y) => x.start - y.start);
+      // A lesson that runs over eats the free period after it, not the next lesson.
+      lessons.forEach((l, i) => {
+        const next = lessons[i + 1];
+        const wanted = l.end + l.extra;
+        l.end = next ? Math.min(wanted, Math.max(next.start, l.end)) : wanted;
+        if (next && wanted > next.start && l.extra > 0) {
+          notes.push(`${l.lesson.title} runs into ${next.lesson.title}, which still starts on time.`);
+        }
+      });
+      const lastLesson = lessons.length > 0 ? lessons[lessons.length - 1].end : 0;
+      return {
+        anchor: a,
+        start: at(day, a.startMin),
+        end: Math.max(at(day, a.endMin), lastLesson),
+        extra: c.extensions[`${a.id}@${day}`] ?? 0,
+        lessons,
+      };
+    })
     .sort((a, b) => a.start - b.start);
   // A block that runs over can use up travel and relax time, but it cannot
   // push the next fixed block: that one starts when it was always going to.
@@ -149,6 +196,9 @@ export function plan(day: number, rules: Rules, tasks: Task[], now: number, ctx:
 
   const layout = (stage: number): Layout => {
     const fixed: Block[] = [];
+    const through = new Set<string>();
+    const windows: { start: number; end: number }[] = [];
+    const containers: Container[] = [];
     let shrunk = false;
     const travel = (full: number) => (stage >= 1 ? half(full) : full);
 
@@ -187,19 +237,78 @@ export function plan(day: number, rules: Rules, tasks: Task[], now: number, ctx:
           reason: isShort ? `Shortened to ${o.start - from} min to fit around ${a.title}.` : `Time to get to ${a.title}.`,
         });
       }
+      const anchorId = `anchor:${a.id}:${day}`;
+      const container = o.lessons.length > 0;
+      const inside: Inside = a.inside ?? 'busy';
       fixed.push({
-        id: `anchor:${a.id}:${day}`,
+        id: anchorId,
         kind: 'anchor',
         label: a.title,
         start: o.start,
         end: o.end,
         sourceId: a.id,
         locked: true,
+        container: container || undefined,
         reason:
           o.extra > 0
             ? `${a.title} ran ${o.extra} minutes over, so what follows moved.`
-            : `${a.title} is fixed. The rest of the day is built around it.`,
+            : container
+              ? `${a.title} is fixed. Its lessons are marked inside it.`
+              : `${a.title} is fixed. The rest of the day is built around it.`,
       });
+      if (container) {
+        containers.push({ id: anchorId, start: o.start, end: o.end });
+        // Lessons are busy; the time between them is free, for study or for anything.
+        for (const l of o.lessons) {
+          const id = `lesson:${l.lesson.id}:${day}`;
+          fixed.push({
+            id,
+            kind: 'lesson',
+            label: l.lesson.title,
+            start: l.start,
+            end: l.end,
+            sourceId: l.lesson.id,
+            parentId: anchorId,
+            locked: true,
+            reason:
+              l.extra > 0
+                ? `${l.lesson.title} ran ${l.extra} minutes over, so what follows moved.`
+                : `${l.lesson.title} is a fixed lesson inside ${a.title}.`,
+          });
+          if (inside === 'busy') through.add(id);
+        }
+        if (inside === 'busy') {
+          // Nothing fits inside: the whole block is busy and the lessons are only drawn.
+        } else {
+          through.add(anchorId);
+          let at2 = o.start;
+          const spans: [number, number][] = [];
+          for (const l of o.lessons) {
+            if (l.start - at2 >= MIN_FREE) spans.push([at2, l.start]);
+            at2 = Math.max(at2, l.end);
+          }
+          if (o.end - at2 >= MIN_FREE) spans.push([at2, o.end]);
+          spans.forEach(([from2, to2], k) => {
+            const id = `free:${a.id}:${k}:${day}`;
+            through.add(id);
+            if (inside === 'study') windows.push({ start: from2, end: to2 });
+            fixed.push({
+              id,
+              kind: 'free',
+              label: 'Free period',
+              start: from2,
+              end: to2,
+              sourceId: `${a.id}:free:${k}`,
+              parentId: anchorId,
+              locked: from2 < now,
+              reason:
+                inside === 'study'
+                  ? `Free time inside ${a.title}. Only study fits here, so the gym or chores wait until you are out.`
+                  : `Free time inside ${a.title}. Anything can go here.`,
+            });
+          });
+        }
+      }
       cursor = o.end;
       const nextStart = occurrences[i + 1]?.start ?? Infinity;
       const after = travel(a.travelAfter);
@@ -272,7 +381,7 @@ export function plan(day: number, rules: Rules, tasks: Task[], now: number, ctx:
         });
       }
     }
-    return { fixed, windowEnd: windStart, shrunk };
+    return { fixed, through, windows, containers, windowEnd: windStart, shrunk };
   };
 
   const pool = sortTasks(tasks.filter((t) => t.status !== 'done' && !running.has(t.id)));
@@ -284,7 +393,8 @@ export function plan(day: number, rules: Rules, tasks: Task[], now: number, ctx:
     // getting out of the door, so homework waits for a gap after it begins.
     const firstWork = occurrences.find((o) => o.anchor.type !== 'other');
     const floor = Math.max(now, wakeEnd, firstWork ? firstWork.start : 0);
-    let gaps = freeGaps(floor, lay.windowEnd, [...lay.fixed, ...locked, ...sleep]);
+    const obstacles = [...lay.fixed.filter((b) => !lay.through.has(b.id)), ...locked, ...sleep];
+    let gaps = restrict(freeGaps(floor, lay.windowEnd, obstacles), lay.windows);
     const placed: Block[] = [];
     const deferred: Deferral[] = [];
     let used = lockedTaskMinutes;
@@ -293,6 +403,8 @@ export function plan(day: number, rules: Rules, tasks: Task[], now: number, ctx:
       const need = remainingMinutes(t, c.remaining[t.id]);
       const chunk = up(Math.ceil(need / Math.ceil(need / MAX_BLOCK)));
       const urgent = t.due <= day + 1;
+      const study = (t.category ?? 'study') === 'study';
+      const fits = (g: Gap) => study || !g.only;
       const mine: Block[] = [];
       let left = need;
       while (left > 0) {
@@ -308,11 +420,11 @@ export function plan(day: number, rules: Rules, tasks: Task[], now: number, ctx:
           break;
         }
         const room = (g: Gap) => g.end - g.start - (g.breakFirst ? BREAK : 0);
-        let g = gaps.find((x) => room(x) >= len);
+        let g = gaps.find((x) => fits(x) && room(x) >= len);
         if (!g) {
           // No gap holds a whole session: use the biggest one that still holds a
           // useful piece, so homework never loses room to a goal.
-          const biggest = gaps.reduce<Gap | undefined>((m, x) => (!m || room(x) > room(m) ? x : m), undefined);
+          const biggest = gaps.filter(fits).reduce<Gap | undefined>((m, x) => (!m || room(x) > room(m) ? x : m), undefined);
           if (biggest && room(biggest) >= MIN_PIECE) {
             g = biggest;
             len = Math.floor(room(g) / GRANULE) * GRANULE;
@@ -323,7 +435,10 @@ export function plan(day: number, rules: Rules, tasks: Task[], now: number, ctx:
             taskId: t.id,
             minutes: left,
             why: 'full',
-            reason: 'Today is full, so it moved to tomorrow.',
+            reason:
+              !study && gaps.some((x) => x.only && room(x) >= len)
+                ? 'Free periods in school are for study, so this waits until you are out.'
+                : 'Today is full, so it moved to tomorrow.',
           });
           left = 0;
           break;
@@ -338,6 +453,7 @@ export function plan(day: number, rules: Rules, tasks: Task[], now: number, ctx:
           sourceId: t.id,
           locked: false,
           reason: '',
+          parentId: lay.containers.find((x) => start >= x.start && start + len <= x.end)?.id,
         };
         mine.push(block);
         g.start = block.end;
@@ -381,7 +497,7 @@ export function plan(day: number, rules: Rules, tasks: Task[], now: number, ctx:
     }
   }
 
-  const goalBlocks = placeGoals(day, c.goals, c.spent, locked, gaps, now, wakeEnd);
+  const goalBlocks = placeGoals(day, c.goals, c.spent, locked, gaps, now, wakeEnd, lay.containers);
 
   const full = deferred.filter((d) => d.why === 'full');
   if (full.length > 0) {
@@ -393,7 +509,8 @@ export function plan(day: number, rules: Rules, tasks: Task[], now: number, ctx:
 
   const blocks = [...lay.fixed, ...locked, ...sleep, ...placed, ...goalBlocks]
     .filter((b) => b.end > b.start)
-    .sort((a, b) => a.start - b.start || a.end - b.end);
+    // A block comes before what sits inside it.
+    .sort((a, b) => a.start - b.start || (a.parentId ? 1 : 0) - (b.parentId ? 1 : 0) || a.end - b.end);
   return { day, blocks, deferred, notes };
 }
 
@@ -414,6 +531,27 @@ function freeGaps(from: number, to: number, obstacles: Block[]): Gap[] {
   return gaps;
 }
 
+/** Mark the parts of each gap that fall inside a study-only free period. */
+function restrict(gaps: Gap[], windows: { start: number; end: number }[]): Gap[] {
+  if (windows.length === 0) return gaps;
+  const out: Gap[] = [];
+  for (const g of gaps) {
+    const cuts = new Set([g.start, g.end]);
+    for (const w of windows) for (const x of [w.start, w.end]) if (x > g.start && x < g.end) cuts.add(x);
+    const edges = [...cuts].sort((a, b) => a - b);
+    for (let i = 0; i + 1 < edges.length; i++) {
+      const [start, end] = [edges[i], edges[i + 1]];
+      out.push({
+        start,
+        end,
+        breakFirst: i === 0 ? g.breakFirst : false,
+        only: windows.some((w) => start >= w.start && end <= w.end) ? 'study' : undefined,
+      });
+    }
+  }
+  return out;
+}
+
 const WINDOWS: Record<string, [number, number]> = {
   morning: [0, 12 * 60],
   afternoon: [12 * 60, 17 * 60],
@@ -428,6 +566,7 @@ function placeGoals(
   gaps: Gap[],
   now: number,
   floor: number,
+  containers: Container[],
 ): Block[] {
   const out: Block[] = [];
   const mondayIndex = (weekday(day) + 6) % 7;
@@ -443,6 +582,7 @@ function placeGoals(
     const win = g.prefer === 'any' ? null : WINDOWS[g.prefer];
     const tryPlace = (restrict: boolean): Block | null => {
       for (const gap of gaps) {
+        if (gap.only && (g.category ?? 'personal') !== 'study') continue;
         let start = gap.start + (gap.breakFirst ? BREAK : 0);
         if (restrict && win) start = Math.max(start, at(day, win[0]));
         start = Math.max(start, now, floor);
@@ -450,8 +590,8 @@ function placeGoals(
         if (end > gap.end) continue;
         if (restrict && win && minuteOf(start) >= win[1]) continue;
         // Carve the block out of the gap.
-        const rest: Gap = { start: end, end: gap.end, breakFirst: false };
-        const head: Gap = { start: gap.start, end: start, breakFirst: gap.breakFirst };
+        const rest: Gap = { start: end, end: gap.end, breakFirst: false, only: gap.only };
+        const head: Gap = { start: gap.start, end: start, breakFirst: gap.breakFirst, only: gap.only };
         gaps.splice(gaps.indexOf(gap), 1, ...[head, rest].filter((x) => x.end - x.start > 0));
         return {
           id: `goal:${g.id}:${day}`,
@@ -461,6 +601,7 @@ function placeGoals(
           end,
           sourceId: g.id,
           locked: false,
+          parentId: containers.find((x) => start >= x.start && end <= x.end)?.id,
           reason: `${g.title}: ${minutesText(spent[g.id] ?? 0)} of ${minutesText(g.targetMin)} this week, so ${minutesText(len)} fits here.`,
         };
       }

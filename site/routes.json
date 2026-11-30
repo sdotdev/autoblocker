@@ -13,12 +13,6 @@
       "notfound": false
     },
     {
-      "name": "tomorrow",
-      "pattern": "/tomorrow",
-      "render": "client",
-      "notfound": false
-    },
-    {
       "name": "homework",
       "pattern": "/homework",
       "render": "client",
@@ -43,6 +37,12 @@
       "notfound": false
     },
     {
+      "name": "lesson",
+      "pattern": "/timetable/lesson",
+      "render": "client",
+      "notfound": false
+    },
+    {
       "name": "notfound",
       "pattern": "",
       "render": "client",
@@ -50,16 +50,22 @@
     }
   ],
   "files": {
+    "motion.wasm": "motion-shXjV5NJ.wasm",
     "picker-glue.js": "picker-glue-4e2EZNMk.js",
     "storage-request.js": "storage-request-VXtziSJK.js",
-    "style.css": "style-6AooPCxK.css",
-    "app.js": "app-DhfiRQf-.js",
-    "canvas-capture-CNn22Ytn.js": "canvas-capture-CNn22Ytn.js",
+    "style.css": "style-KIY3-LIT.css",
+    "app.js": "app-UFZTGjUA.js",
+    "canvas-capture-Bti0EPus.js": "canvas-capture-Bti0EPus.js",
     "ext-notifications-BvDhS6Ee.js": "ext-notifications-BvDhS6Ee.js",
     "fragment-DJXSlmXC.js": "fragment-DJXSlmXC.js",
-    "input-glue-BPLcnjH9.js": "input-glue-BPLcnjH9.js",
+    "input-glue-taCPUSEu.js": "input-glue-taCPUSEu.js",
+    "motion-3rhvY3uk.js": "motion-3rhvY3uk.js",
+    "motion-glue-BSEMVV8s.js": "motion-glue-BSEMVV8s.js",
+    "navigation-BOgxEFHO.js": "navigation-BOgxEFHO.js",
+    "presence-glue-Bz1lgWS5.js": "presence-glue-Bz1lgWS5.js",
+    "shared-BVlfCzzJ.js": "shared-BVlfCzzJ.js",
     "storage-environment-B4EaMxRs.js": "storage-environment-B4EaMxRs.js",
     "symbol-roles-t-avUqIW.js": "symbol-roles-t-avUqIW.js",
-    "ts-sqlite-Dl8MTQqX.js": "ts-sqlite-Dl8MTQqX.js"
+    "ts-sqlite-CJOkwUUv.js": "ts-sqlite-CJOkwUUv.js"
   }
 }

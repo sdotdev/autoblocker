@@ -71,6 +71,7 @@ export async function load(db: Db): Promise<State> {
     utcOffset: json('utcOffset', 0),
     scheduled: json('scheduled', []),
     alertSig: json('alertSig', ''),
+    undo: json('undo', ''),
   };
 }
 
@@ -87,6 +88,7 @@ export async function save(db: Db, s: State): Promise<void> {
     utcOffset: s.utcOffset,
     scheduled: s.scheduled,
     alertSig: s.alertSig,
+    undo: s.undo,
   };
   await db.transaction([
     ...TABLES.filter((t) => t !== 'meta').map((t) => ({ sql: `DELETE FROM ${t}` })),

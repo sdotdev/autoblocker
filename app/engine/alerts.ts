@@ -2,7 +2,7 @@
 // Check-ins are capped per day so the app is not muted, and each is one tap.
 
 import { activeDay } from './plan.ts';
-import { at, clock12, minutesText } from './time.ts';
+import { DAY, at, clock12, minutesText } from './time.ts';
 import type { Anchor, Block, Rules } from './types.ts';
 
 export interface Alert {
@@ -25,6 +25,7 @@ const BACK_TO_BACK = 20;
 
 export function alertsFor(blocks: Block[], anchors: Anchor[], rules: Rules, now: number): Alert[] {
   const classIds = new Set(anchors.filter((a) => a.type === 'class').map((a) => a.id));
+  const lessonIds = new Set(anchors.filter((a) => a.type === 'class').flatMap((a) => (a.lessons ?? []).map((l) => l.id)));
   const byDay = new Map<number, Block[]>();
   for (const b of blocks) {
     const day = activeDay(b.start, rules);
@@ -36,7 +37,9 @@ export function alertsFor(blocks: Block[], anchors: Anchor[], rules: Rules, now:
     const checks: Alert[] = [];
 
     // After a class: "Any homework?", once for a run of back-to-back classes.
-    const classes = list.filter((b) => b.kind === 'anchor' && classIds.has(b.sourceId));
+    const classes = list.filter(
+      (b) => (b.kind === 'anchor' && !b.container && classIds.has(b.sourceId)) || (b.kind === 'lesson' && lessonIds.has(b.sourceId)),
+    );
     classes.forEach((b, i) => {
       const next = classes[i + 1];
       if (next && next.start - b.end <= BACK_TO_BACK) return;
@@ -92,5 +95,6 @@ export function alertsFor(blocks: Block[], anchors: Anchor[], rules: Rules, now:
       silent: false,
     });
   }
-  return out.filter((a) => a.at > now).sort((a, b) => a.at - b.at || a.tag.localeCompare(b.tag));
+  // Phones keep only so many notifications waiting, and plans are made further ahead than that.
+  return out.filter((a) => a.at > now && a.at < now + 3 * DAY).sort((a, b) => a.at - b.at || a.tag.localeCompare(b.tag));
 }

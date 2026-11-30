@@ -1,125 +1,10 @@
 // What each screen shows, computed from a State and `now`. Pure, so the screens
 // only display it and the tests can read it.
 
-import { activeDay } from './plan.ts';
-import { currentBlock, tomorrow as tomorrowBlocks, type State } from './state.ts';
-import { at, clock12, dateLabel, formatDay, minutesText, parseClock, minuteOf, DAY } from './time.ts';
-import type { Anchor, Block } from './types.ts';
-
-export interface BlockView {
-  id: string;
-  kind: string;
-  label: string;
-  start: string;
-  end: string;
-  minutes: number;
-  /** "past", "now" or "later". */
-  state: string;
-  locked: boolean;
-}
-
-export interface TodayView {
-  date: string;
-  /** What is happening now, or what is next. */
-  focus: string;
-  line: string;
-  /** The block Done and Running over act on; empty between blocks. */
-  currentId: string;
-  sleeping: boolean;
-  note: string;
-  blocks: BlockView[];
-  tomorrowCount: number;
-  tomorrowApproved: boolean;
-  setup: boolean;
-}
-
-const hidden = (b: Block) => b.sourceId === 'wake';
-
-const toView = (b: Block, now: number): BlockView => ({
-  id: b.id,
-  kind: b.kind,
-  label: b.label,
-  start: clock12(b.start),
-  end: clock12(b.end),
-  minutes: b.end - b.start,
-  state: b.end <= now ? 'past' : b.start <= now ? 'now' : 'later',
-  locked: b.locked,
-});
-
-/**
- * The day to show. In the small hours, before the wake time, the person is
- * asleep or nearly: show the day about to start, not the one that ended.
- */
-export function displayDay(state: State, now: number): number {
-  const active = activeDay(now, state.rules);
-  const sleep = state.blocks.find((b) => b.sourceId === 'sleep' && b.start <= now && now < b.end);
-  return sleep ? active + 1 : active;
-}
-
-function dayBlocks(state: State, day: number): Block[] {
-  const from = at(day, state.rules.wakeMin);
-  return state.blocks.filter((b) => b.start >= from && b.start < from + DAY && !hidden(b));
-}
-
-export function todayView(state: State, now: number): TodayView {
-  const day = displayDay(state, now);
-  const blocks = dayBlocks(state, day);
-  const active = activeDay(now, state.rules);
-  const here = state.blocks.find((b) => b.start <= now && now < b.end && !hidden(b));
-  const running = currentBlock(state.blocks, now);
-  const next = state.blocks.find((b) => b.start > now && b.sourceId !== 'sleep' && !hidden(b));
-
-  let focus = 'Free';
-  let line = next ? `Next: ${next.label} at ${clock12(next.start)}` : 'Nothing else planned';
-  let sleeping = false;
-  if (here) {
-    focus = here.label;
-    line = `Until ${clock12(here.end)}`;
-    sleeping = here.sourceId === 'sleep';
-  } else if (next) {
-    line = `Next: ${next.label} at ${clock12(next.start)}`;
-  }
-  if (sleeping) line = `Until ${clock12(here!.end)}`;
-
-  const tomorrow = tomorrowBlocks(state, now);
-  return {
-    date: dateLabel(day),
-    focus,
-    line,
-    currentId: running ? running.id : '',
-    sleeping,
-    note: state.notes[0] ?? '',
-    blocks: blocks.map((b) => toView(b, now)),
-    tomorrowCount: tomorrow.filter((b) => b.kind === 'anchor' || b.kind === 'task' || b.kind === 'goal').length,
-    tomorrowApproved: state.approvedDay === active,
-    setup: state.anchors.length === 0,
-  };
-}
-
-export interface TomorrowView {
-  date: string;
-  blocks: BlockView[];
-  summary: string;
-  approved: boolean;
-}
-
-export function tomorrowView(state: State, now: number): TomorrowView {
-  const day = activeDay(now, state.rules) + 1;
-  const blocks = tomorrowBlocks(state, now);
-  const work = blocks.filter((b) => b.kind === 'task' || b.kind === 'goal');
-  const minutes = work.reduce((n, b) => n + (b.end - b.start), 0);
-  const first = blocks.find((b) => b.kind === 'anchor' || b.kind === 'task');
-  const summary =
-    blocks.length === 0
-      ? 'Nothing planned.'
-      : `${first ? `Starts at ${clock12(first.start)}. ` : ''}${minutes > 0 ? `${minutesText(minutes)} of work.` : 'No homework.'}`;
-  return {
-    date: dateLabel(day),
-    blocks: blocks.map((b) => toView(b, now)),
-    summary,
-    approved: state.approvedDay === activeDay(now, state.rules),
-  };
-}
+import { blocksOfDay } from './calendar.ts';
+import type { State } from './state.ts';
+import { clock12, minutesText, DAY } from './time.ts';
+import type { Anchor, Block, Inside } from './types.ts';
 
 export interface WhyView {
   id: string;
@@ -132,10 +17,20 @@ export interface WhyView {
   found: boolean;
 }
 
+/** A block by id: in the plan, or on a day outside it (an id ends in its day). */
+export function findBlock(state: State, whole: string, now: number): Block | undefined {
+  // A free period drawn in pieces has a piece's start after an @; the block is the one before it.
+  const id = whole.split('@')[0];
+  const planned = state.blocks.find((x) => x.id === id);
+  if (planned) return planned;
+  const day = /:(\d{5})(?::|$)/.exec(id)?.[1];
+  return day ? blocksOfDay(state, Number(day), now).find((x) => x.id === id) : undefined;
+}
+
 export function whyView(state: State, id: string, now: number): WhyView {
-  const b = state.blocks.find((x) => x.id === id);
+  const b = findBlock(state, id, now);
   if (!b) return { id, label: '', kind: '', when: '', reason: '', action: '', found: false };
-  const action = b.kind === 'anchor' ? 'cancel' : (b.kind === 'task' || b.kind === 'goal') && b.end > now ? 'done' : '';
+  const action = (b.kind === 'anchor' || b.kind === 'lesson') && !b.container && b.end > now ? 'cancel' : (b.kind === 'task' || b.kind === 'goal') && b.end > now ? 'done' : '';
   return {
     id,
     label: b.label,
@@ -172,6 +67,16 @@ export function settingsView(state: State, alerts: boolean): SettingsView {
   };
 }
 
+export interface LessonView {
+  id: string;
+  title: string;
+  days: string;
+  time: string;
+  dayList: number[];
+  startText: string;
+  endText: string;
+}
+
 export interface AnchorView {
   id: string;
   title: string;
@@ -185,6 +90,12 @@ export interface AnchorView {
   endText: string;
   before: number;
   after: number;
+  /** What free periods inside may be used for: busy, study or any. */
+  inside: string;
+  insideText: string;
+  lessons: LessonView[];
+  /** A one-off on a single day, not part of the weekly timetable. */
+  oneOff: boolean;
 }
 
 const SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -197,8 +108,15 @@ export function daysText(days: number[]): string {
   return set.map((d) => SHORT[d]).join(' ');
 }
 
+const INSIDE_TEXT: Record<Inside, string> = {
+  busy: 'Nothing fits inside',
+  study: 'Study only',
+  any: 'Anything',
+};
+
 export function anchorViews(anchors: Anchor[]): AnchorView[] {
   return [...anchors]
+    .filter((a) => a.date === undefined)
     .sort((a, b) => a.startMin - b.startMin || a.title.localeCompare(b.title))
     .map((a) => ({
       id: a.id,
@@ -211,9 +129,19 @@ export function anchorViews(anchors: Anchor[]): AnchorView[] {
       endText: hhmm(a.endMin),
       before: a.travelBefore,
       after: a.travelAfter,
+      inside: a.inside ?? 'busy',
+      insideText: INSIDE_TEXT[a.inside ?? 'busy'],
+      oneOff: false,
+      lessons: [...(a.lessons ?? [])]
+        .sort((x, y) => x.startMin - y.startMin || x.title.localeCompare(y.title))
+        .map((l) => ({
+          id: l.id,
+          title: l.title,
+          days: l.days ? daysText(l.days) : 'Every school day',
+          time: `${clock12(l.startMin)} to ${clock12(l.endMin)}`,
+          dayList: [...(l.days ?? a.days)].sort((x, y) => x - y),
+          startText: hhmm(l.startMin),
+          endText: hhmm(l.endMin),
+        })),
     }));
 }
-
-/** Convert the form's "HH:MM" and "YYYY-MM-DD" back to engine values. */
-export const minutesOfClock = parseClock;
-export { formatDay, minuteOf };

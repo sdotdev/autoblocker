@@ -1,0 +1,46 @@
+forma timeblocker
+
+theme
+  // The page and what sits on it: warm paper by day, deep ink by night.
+  surface.page = light-dark(#f6f3ed, #0c0d11)
+  surface.card = light-dark(#ffffff, #171920)
+  surface.sunk = light-dark(#ece8de, #12141a)
+
+  // School and the hours behind everything.
+  fill.school = light-dark(#efebe2, #14161c)
+  line.school = light-dark(#d8d2c4, #2a2e3b)
+  line.hour = light-dark(#e6e1d5, #1f222a)
+  line.free = light-dark(#b9b2a0, #3d4352)
+  fill.free = light-dark(#faf8f3, #0f1116)
+  fill.quiet = light-dark(#ebe7dd, #1a1c23)
+  line.now = light-dark(#e0334d, #ff5568)
+
+  // Six subject colours, a soft fill each and a vivid edge.
+  block.a = light-dark(#dfe5ff, #28305c)
+  edge.a = light-dark(#5a6cf5, #8b9bff)
+  block.b = light-dark(#d3f1ee, #17403f)
+  edge.b = light-dark(#14a39a, #4fd1c5)
+  block.c = light-dark(#fde9c8, #4a3516)
+  edge.c = light-dark(#e59a14, #f6b94a)
+  block.d = light-dark(#fbdde4, #4d2230)
+  edge.d = light-dark(#e5486d, #ff7a98)
+  block.e = light-dark(#eadcfb, #38274f)
+  edge.e = light-dark(#9b5de5, #b98cf5)
+  block.f = light-dark(#d6ecfb, #1b3a52)
+  edge.f = light-dark(#2f8fd8, #68b8f0)
+
+  // Things that are not lessons.
+  block.task = light-dark(#d8f1dc, #1d3d28)
+  edge.task = light-dark(#2fa44f, #5fd27c)
+  block.goal = light-dark(#f6edc4, #3d3719)
+  edge.goal = light-dark(#c9a400, #e6cf45)
+  block.event = light-dark(#f9d9f0, #4a2142)
+  edge.event = light-dark(#d63fa7, #f27fcf)
+
+  // The brand, and the bar that floats over the day.
+  brand = light-dark(#5b4bff, #8a7dff)
+  brand.soft = light-dark(#e6e3ff, #25214f)
+  dock = light-dark(#17181d, #272b37)
+  ink.on-brand = #ffffff  scheme=fixed
+  ink.on-dock = #f4f5f8  scheme=fixed
+  ink.on-dock-soft = #a9afc0  scheme=fixed

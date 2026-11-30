@@ -4,7 +4,10 @@
 
 import { closeNotification, showNotification } from '@exact/notifications';
 import type { Answer, Database, Sources, Storage } from './app.contract.d.ts';
+import { calendar } from './engine/calendar.ts';
+import { capture, undo } from './engine/capture.ts';
 import { activeDay } from './engine/plan.ts';
+import { reminders, type Buttons } from './engine/reminders.ts';
 import {
   addHomework,
   approveTomorrow,
@@ -16,11 +19,10 @@ import {
   runOver,
   type State,
 } from './engine/state.ts';
-import { reminders, type Buttons } from './engine/reminders.ts';
 import { load, save } from './engine/store.ts';
 import { parseClock, parseDay } from './engine/time.ts';
-import type { Anchor, AnchorType, Size } from './engine/types.ts';
-import { anchorViews, settingsView, todayView, tomorrowView, whyView } from './engine/view.ts';
+import type { Anchor, AnchorType, Inside, Lesson, Size } from './engine/types.ts';
+import { anchorViews, settingsView, whyView } from './engine/view.ts';
 
 const DB = 'app:/data/blocker.db';
 export const grants = `sqlite.open ${DB}\ndevice.notifications purpose.notifications`;
@@ -44,8 +46,8 @@ function use<T>(storage: Storage, work: (db: Database) => Promise<T>): Promise<T
   return next;
 }
 
-const OK = { ok: true, error: '' };
-const refuse = (error: string) => ({ ok: false, error });
+const OK = { ok: true, error: '', id: '' };
+const refuse = (error: string) => ({ ok: false, error, id: '' });
 
 /** Load, rebuild the plan for `now`, and save it if time alone changed it. */
 async function current(db: Database, now: number): Promise<State> {
@@ -103,25 +105,41 @@ const whole = (v: string, lo: number, hi: number): number | null => {
   const n = Number(v);
   return v.trim() !== '' && Number.isInteger(n) && n >= lo && n <= hi ? n : null;
 };
+const dayList = (csv: string): number[] =>
+  csv
+    .split(',')
+    .filter((d) => d !== '')
+    .map(Number);
+const validDays = (days: number[]) => days.length > 0 && days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6);
 
 const sources: Sources = {
-  today: ([now, offset], _store, storage) =>
+  // The calendar, for a phone (one day) or a wide window (the week). Reading it also keeps
+  // the reminders current, and remembers the zone's offset so they can be timed in UTC.
+  calendar: ([now, offset, shift, wide], _store, storage) =>
     use(storage, async (db) => {
-      let s = await current(db, now);
+      const s = await current(db, now);
       const next = await syncReminders({ ...s, utcOffset: offset }, now);
       if (JSON.stringify([next.utcOffset, next.scheduled, next.alertSig, next.alertsOn]) !== JSON.stringify([s.utcOffset, s.scheduled, s.alertSig, s.alertsOn])) {
         await save(db, next);
       }
-      s = next;
-      return todayView(s, now);
+      return calendar(next, now, shift, wide);
     }),
-  tomorrow: ([now], _store, storage) => use(storage, async (db) => tomorrowView(await current(db, now), now)),
   whyOf: ([now, id], _store, storage) => use(storage, async (db) => whyView(await current(db, now), id, now)),
-  settings: ([now], _store, storage) => use(storage, async (db) => {
+  settings: ([now], _store, storage) =>
+    use(storage, async (db) => {
       const s = await current(db, now);
       return settingsView(s, s.alertsOn);
     }),
   anchors: ([now], _store, storage) => use(storage, async (db) => anchorViews((await current(db, now)).anchors)),
+
+  // "Tell me what changed": one sentence, the day re-planned, one sentence back.
+  say: ([now, text], _store, storage) =>
+    use(storage, async (db) => {
+      const r = capture(await current(db, now), text, now);
+      if (r.ok) await save(db, await syncReminders(r.state, now));
+      return { ok: r.ok, message: r.message, canUndo: r.ok && r.state.undo !== '' };
+    }),
+  undoLast: ([now], _store, storage) => use(storage, (db) => change(db, now, (s) => undo(s, now))),
 
   runOver: ([now, minutes], _store, storage) => use(storage, (db) => change(db, now, (s) => runOver(s, now, minutes))),
   finishRunning: ([now], _store, storage) => use(storage, (db) => change(db, now, (s) => finishRunning(s, now))),
@@ -171,39 +189,89 @@ const sources: Sources = {
       );
     }),
 
-  saveAnchor: ([now, id, title, type, days, start, end, before, after], _store, storage) =>
+  saveAnchor: ([now, id, title, type, days, start, end, travel, inside], _store, storage) =>
     use(storage, async (db) => {
-      const chosen = days
-        .split(',')
-        .filter((d) => d !== '')
-        .map(Number);
-      const b = whole(before, 0, 120);
-      const a = whole(after, 0, 120);
+      const chosen = dayList(days);
+      const t = whole(travel, 0, 120);
       if (title.trim() === '') return refuse('Give it a name.');
-      if (chosen.length === 0 || chosen.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) return refuse('Pick at least one day.');
+      if (!validDays(chosen)) return refuse('Pick at least one day.');
       if (!isClock(start) || !isClock(end)) return refuse('Enter times as hours and minutes.');
       if (parseClock(end) <= parseClock(start)) return refuse('It has to end after it starts.');
-      if (b === null || a === null) return refuse('Travel is minutes, 0 to 120.');
+      if (t === null) return refuse('Travel is minutes, 0 to 120.');
       if (type !== 'class' && type !== 'work' && type !== 'other') return refuse('Pick a type.');
-      return change(db, now, (s) => {
+      if (inside !== 'busy' && inside !== 'study' && inside !== 'any') return refuse('Pick what free time inside can be used for.');
+      let saved = '';
+      const result = await change(db, now, (s) => {
+        const old = s.anchors.find((x) => x.id === id);
         const anchor: Anchor = {
-          id: id !== '' ? id : `a${s.nextId}`,
+          ...old,
+          id: old ? old.id : `a${s.nextId}`,
           title: title.trim(),
           type: type as AnchorType,
           days: chosen,
           startMin: parseClock(start),
           endMin: parseClock(end),
-          travelBefore: b,
-          travelAfter: a,
+          travelBefore: t,
+          travelAfter: t,
+          inside: inside as Inside,
         };
-        const anchors = id !== '' ? s.anchors.map((x) => (x.id === id ? anchor : x)) : [...s.anchors, anchor];
-        return reflow({ ...s, anchors, nextId: id !== '' ? s.nextId : s.nextId + 1 }, now, 'your timetable changed');
+        saved = anchor.id;
+        const anchors = old ? s.anchors.map((x) => (x.id === id ? anchor : x)) : [...s.anchors, anchor];
+        return reflow({ ...s, anchors, nextId: old ? s.nextId : s.nextId + 1 }, now, 'your timetable changed');
       });
+      return { ...result, id: saved };
     }),
 
   removeAnchor: ([now, id], _store, storage) =>
     use(storage, (db) =>
       change(db, now, (s) => reflow({ ...s, anchors: s.anchors.filter((x) => x.id !== id) }, now, 'your timetable changed')),
+    ),
+
+  // A lesson sits inside a block such as School, on some or all of its days.
+  saveLesson: ([now, anchorId, lessonId, title, days, start, end], _store, storage) =>
+    use(storage, async (db) => {
+      const chosen = dayList(days);
+      if (title.trim() === '') return refuse('Give it a name.');
+      if (!validDays(chosen)) return refuse('Pick at least one day.');
+      if (!isClock(start) || !isClock(end)) return refuse('Enter times as hours and minutes.');
+      if (parseClock(end) <= parseClock(start)) return refuse('It has to end after it starts.');
+      const state = await current(db, now);
+      const parent = state.anchors.find((a) => a.id === anchorId);
+      if (!parent) return refuse('That block is gone.');
+      if (parseClock(start) < parent.startMin || parseClock(end) > parent.endMin) {
+        return refuse(`It has to be inside ${parent.title}.`);
+      }
+      if (chosen.some((d) => !parent.days.includes(d))) return refuse(`${parent.title} does not run on all of those days.`);
+      let saved = '';
+      const result = await change(db, now, (s) => {
+        const own = chosen.length === parent.days.length && parent.days.every((d) => chosen.includes(d)) ? undefined : chosen;
+        const lesson: Lesson = {
+          id: lessonId !== '' ? lessonId : `l${s.nextId}`,
+          title: title.trim(),
+          days: own,
+          startMin: parseClock(start),
+          endMin: parseClock(end),
+        };
+        saved = lesson.id;
+        const anchors = s.anchors.map((a) => {
+          if (a.id !== anchorId) return a;
+          const lessons = a.lessons ?? [];
+          return { ...a, lessons: lessons.some((l) => l.id === lesson.id) ? lessons.map((l) => (l.id === lesson.id ? lesson : l)) : [...lessons, lesson] };
+        });
+        return reflow({ ...s, anchors, nextId: lessonId !== '' ? s.nextId : s.nextId + 1 }, now, 'your timetable changed');
+      });
+      return { ...result, id: saved };
+    }),
+
+  removeLesson: ([now, anchorId, lessonId], _store, storage) =>
+    use(storage, (db) =>
+      change(db, now, (s) =>
+        reflow(
+          { ...s, anchors: s.anchors.map((a) => (a.id === anchorId ? { ...a, lessons: (a.lessons ?? []).filter((l) => l.id !== lessonId) } : a)) },
+          now,
+          'your timetable changed',
+        ),
+      ),
     ),
 };
 
