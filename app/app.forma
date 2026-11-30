@@ -54,8 +54,14 @@ theme
   brand.soft = light-dark(#e9e7ff, #24214d)
   ring = light-dark(#5848f0, #a79eff)
 
+  // Something went wrong or cannot be undone: a deep red ink, and a faint wash behind a question.
+  ink.error = light-dark(#b3261e, #ff9a92)
+  fill.error = light-dark(#fbeceb, #2f1a1c)
+
   // Floating things: the bar, the preview, the message.
   float.edge = light-dark(#dcd8cc, #2f3340)
+  // What dims the day behind a card.
+  scrim = light-dark(#14120c66, #000000a6)
   toast.bg = light-dark(#1d1c24, #f1f0f6)
   ink.on-brand = #ffffff  scheme=fixed
   ink.on-toast = light-dark(#f6f6f9, #17171d)

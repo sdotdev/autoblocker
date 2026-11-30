@@ -2,7 +2,7 @@
 // minute. Pure, so what is drawn where can be tested without a screen.
 
 import { activeDay, plan } from './plan.ts';
-import { currentBlock, type State } from './state.ts';
+import type { State } from './state.ts';
 import { at, civilFromDays, clock12, dayName, dateLabel, DAY, minutesText, weekday } from './time.ts';
 import type { Block } from './types.ts';
 
@@ -27,6 +27,12 @@ const GAP = 0;
 
 /** Each subject keeps its colour: the same name is the same one of six on every day. */
 export const hueOf = (name: string): number => [...name.toLowerCase()].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 997, 7) % 6;
+
+/** What can be run over or finished, as the planner counts it. */
+const RUNNABLE = ['anchor', 'lesson', 'task', 'goal'];
+
+/** A block the person has just finished stays in the plan for a few minutes, marked done; it is not "now". */
+const isDone = (b: Block): boolean => b.locked && b.reason === 'Done.';
 
 const rem = (n: number): number => Math.round(n * 1000) / 1000;
 
@@ -192,7 +198,7 @@ function toneOf(b: Block, state: State): string {
 }
 
 function kindTextOf(b: Block, tone: string): string {
-  if (b.container) return 'Block';
+  if (b.container) return 'Timetable';
   if (tone === 'lesson') return 'Lesson';
   if (tone === 'event') return 'Event';
   if (tone === 'free') return 'Free period';
@@ -242,14 +248,15 @@ export function dayColumn(state: State, day: number, now: number, narrow = false
       label: b.kind === 'free' ? (narrow ? 'Free' : 'Free period') : b.label,
       sub:
         b.kind === 'free'
-          ? b.reason.includes('Only study') ? (narrow ? 'study only' : 'Free · study only') : narrow ? 'any' : 'Free'
+          ? b.reason.includes('Only study') ? (narrow ? 'study only' : 'Study only') : narrow ? 'any' : 'Anything fits'
           : narrow ? brief(b) : `${range(b)} · ${minutesText(b.end - b.start)}`,
       short: clock12(start).replace(/ [ap]m$/, ''),
       long,
       when,
       kindText: kindTextOf(b, tone),
       reason: b.reason,
-      part: parent ? `Part of ${parent.label}` : '',
+      // Homework planned into a free period is not "part of School": only lessons and events belong to it.
+      part: parent && tone !== 'task' && tone !== 'goal' ? `Part of ${parent.label}` : '',
       order: start - at(day, 0),
       top: rem((start - from) * PER_MIN),
       abs: rem((start - origin) * PER_MIN),
@@ -271,6 +278,24 @@ export function dayColumn(state: State, day: number, now: number, narrow = false
     if (b.parentId !== undefined) continue;
     if (!b.container) {
       const k = kidOf(b, origin);
+      // A school day with no lessons on it is still School: drawn as the same quiet field, not a block of its own.
+      const own = b.kind === 'anchor' ? state.anchors.find((a) => a.id === b.sourceId) : undefined;
+      if (own && own.type !== 'other' && (own.lessons ?? []).length > 0) {
+        containers.push({
+          id: b.id,
+          label: b.label,
+          sub: `${range(b)} · No lessons today`,
+          when: range(b),
+          kindText: 'Timetable',
+          reason: b.reason,
+          top: rem((b.start - origin) * PER_MIN),
+          height: rem((b.end - b.start) * PER_MIN - GAP),
+          state: stateOf(b, now),
+          kids: [],
+        });
+        if (k.tone !== 'quiet') flat.push(k);
+        continue;
+      }
       blocks.push(k);
       if (k.tone !== 'quiet') flat.push(k);
       continue;
@@ -293,7 +318,7 @@ export function dayColumn(state: State, day: number, now: number, narrow = false
       label: b.label,
       sub: `${range(b)} · ${minutesText(b.end - b.start)}`,
       when: range(b),
-      kindText: 'Block',
+      kindText: 'Timetable',
       reason: b.reason,
       top: rem((b.start - origin) * PER_MIN),
       height: rem((b.end - b.start) * PER_MIN - GAP),
@@ -356,21 +381,32 @@ export function calendar(state: State, now: number, shift: number, wide: boolean
   const firstTop = first ? rem((first.order - startMin) * PER_MIN) : 0;
   // A one-off (the gym at six) is not a timetable: school or work is what the planner is waiting for.
   const setup = !state.anchors.some((a) => a.type !== 'other');
-  const wanted = Math.max(0, (shift === 0 && nowTop >= 0 ? nowTop : firstTop) - 2);
+  // A week opens on its earliest block, so nothing sits above the fold unseen, unless now is far below it.
+  const weekOpen = wide && days.length > 1;
+  const aim = weekOpen ? (nowTop >= 0 && shift === 0 && nowTop - firstTop > 30 ? nowTop : firstTop) : shift === 0 && nowTop >= 0 ? nowTop : firstTop;
+  const wanted = Math.max(0, aim - (weekOpen ? 1 : 2));
   // The grid opens on the edge of a block, so a short one is never half hidden at the top.
   const edges = days.flatMap((c) => [...c.containers.flatMap((x) => x.kids), ...c.blocks]).filter((k) => k.pressable).flatMap((k) => [k.abs, rem(k.abs + k.height)]);
   const snapped = edges.filter((e) => e <= wanted + 2 && e >= wanted - 4).sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted));
   const scrollTo = setup && !first ? 0 : snapped.length > 0 ? snapped[0] : wanted;
 
-  const cur = currentBlock(state.blocks, now);
-  const here = state.blocks.find((b) => b.start <= now && now < b.end && b.sourceId !== 'wake' && !b.container);
-  const next = state.blocks.find((b) => b.start > now && b.sourceId !== 'sleep' && b.sourceId !== 'wake' && !b.container);
+  // What the card says is what is really happening: the most specific block under now. A task or a
+  // lesson inside a free period beats the free period; a block that was just finished no longer counts.
+  const live = state.blocks.filter((b) => b.start <= now && now < b.end && b.sourceId !== 'wake' && !b.container && !isDone(b));
+  const cur = live.find((b) => RUNNABLE.includes(b.kind));
+  const here = cur ?? live.find((b) => b.kind !== 'free') ?? live[0];
+  // The next thing with a name. A free period is not one: it is the gap before it.
+  const next = state.blocks
+    .filter((b) => b.start > now && b.sourceId !== 'sleep' && b.sourceId !== 'wake' && !b.container && b.kind !== 'free')
+    .sort((x, y) => x.start - y.start)[0];
   const sleeping = here?.sourceId === 'sleep';
   const focus = here ? (here.kind === 'free' ? 'Free period' : here.label) : 'Free';
-  const line = here ? `Until ${clock12(here.end)}` : next ? `Next: ${next.label} at ${clock12(next.start)}` : 'Nothing else planned';
-  const span = here ? Math.max(1, here.end - here.start) : 1;
+  // A free period lasts only until the next thing begins inside it.
+  const endsAt = here ? (here.kind === 'free' && next && next.start < here.end ? next.start : here.end) : 0;
+  const line = here ? `Until ${clock12(endsAt)}` : next ? `Next: ${next.label} at ${clock12(next.start)}` : 'Nothing else planned';
+  const span = here ? Math.max(1, endsAt - here.start) : 1;
   const progress = here ? Math.min(1, Math.max(0, (now - here.start) / span)) : 0;
-  const minsLeft = here ? Math.max(0, here.end - now) : 0;
+  const minsLeft = here ? Math.max(0, endsAt - now) : 0;
   const left = here ? (sleeping ? `${minutesText(minsLeft)} of sleep left` : `${minutesText(minsLeft)} left`) : '';
   const nowTone = !here ? 'free' : sleeping ? 'sleep' : toneOf(here, state);
   const sel = strip.findIndex((c) => c.isSelected);
@@ -417,7 +453,7 @@ export function calendar(state: State, now: number, shift: number, wide: boolean
         kindText: x.kindText, reason: x.reason, part: '', order: 0, top: x.top, abs: x.top, height: x.height, left: 0, right: 0,
         state: x.state, locked: true, showLabel: true, showTime: true, pressable: true,
       })),
-      ...c.flat,
+      ...c.flat.filter((k) => !c.containers.some((x) => x.id === k.id)),
     ]),
     focus,
     line,

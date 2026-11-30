@@ -46,7 +46,7 @@ describe('the day grid', () => {
   test('a free period is outlined and says what it allows', () => {
     const lunch = school.kids.find((k) => k.tone === 'free' && k.height > 2)!;
     expect(lunch.label).toBe('Free period');
-    expect(lunch.sub).toBe('Free · study only');
+    expect(lunch.sub).toBe('Study only');
   });
 
   test('a task placed in a free period takes its place, and the free period closes up around it', () => {
@@ -220,7 +220,7 @@ describe('what a block says about itself, for the preview and the panel', () => 
   });
 
   test('the container has its own words, and every block is in the index to look up by id', () => {
-    expect(school.kindText).toBe('Block');
+    expect(school.kindText).toBe('Timetable');
     expect(school.when).toBe('8:30 am to 3:30 pm');
     expect(c.index.some((k) => k.id === school.id)).toBe(true);
     expect(c.index.some((k) => k.id === english.id)).toBe(true);
