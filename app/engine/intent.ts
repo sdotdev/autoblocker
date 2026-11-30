@@ -35,11 +35,14 @@ export interface Entry {
 export type Setting = 'wake' | 'sleep' | 'bed' | 'relax' | 'winddown' | 'preview' | 'routine' | 'cap';
 
 export type Intent =
-  | { type: 'over'; minutes: number }
+  /** `what` is the thing said to have run over ("maths ran 20 over"); empty when it was not named. */
+  | { type: 'over'; minutes: number; what?: string }
   | { type: 'done'; what: string }
   | { type: 'unfinished'; what: string }
-  | { type: 'cancel'; what: string }
-  | { type: 'event'; title: string; day: number; startMin: number; minutes: number; category: Category }
+  /** `day` is set when the sentence named today ("no school today"); otherwise the next one coming is meant. */
+  | { type: 'cancel'; what: string; day?: number }
+  /** `guess` says a reading made for the person ("I took 7 as 7 pm"), said back in the reply. */
+  | { type: 'event'; title: string; day: number; startMin: number; minutes: number; category: Category; guess?: string }
   | { type: 'now'; title: string; minutes: number; category: Category }
   | { type: 'task'; title: string; due: number | null; size: Size; minutes: number; category: Category; plain?: boolean }
   | { type: 'empty' }
@@ -51,7 +54,8 @@ export type Intent =
   /** `value` is minutes, or hours for sleep; for wake, preview and bed it is a minute of the day. */
   | { type: 'setting'; key: Setting; value: number; note?: string }
   /** `on` picks which one when the same name repeats ("gym on tuesday"); `day`, `startMin` and `window` are where it goes. */
-  | { type: 'move'; what: string; on?: number; day?: number; startMin?: number; endMin?: number | null; loose?: boolean; window?: Window; by?: number }
+  /** `byMin` shifts a fixed block by minutes ("push gym back 30 minutes"). `soft`: if nothing by that name exists, the sentence may be a new event ("put dentist at 4pm"). */
+  | { type: 'move'; what: string; on?: number; day?: number; startMin?: number; endMin?: number | null; loose?: boolean; window?: Window; by?: number; byMin?: number; soft?: boolean }
   | { type: 'rename'; what: string; to: string; on?: number }
   | { type: 'delete'; what: string; on?: number }
   /** `soft` means the sentence may just as well be a new task ("revision takes 2 hours"), so a miss falls back to that. */
@@ -59,7 +63,9 @@ export type Intent =
   | { type: 'size'; what: string; size: Size; soft?: boolean }
   | { type: 'skip'; what: string; day: number }
   | { type: 'early'; what: string; day: number; endMin: number }
-  | { type: 'ask'; q: 'next' | 'free' | 'agenda' | 'isfree' | 'show'; day: number; startMin?: number; endMin?: number | null }
+  | { type: 'ask'; q: 'next' | 'free' | 'agenda' | 'isfree' | 'show' | 'when'; day: number; startMin?: number; endMin?: number | null; what?: string; exact?: boolean }
+  /** Greetings, "help", thanks: answered in words, nothing is added or changed. */
+  | { type: 'help'; message: string }
   /** Something it understood part of and cannot do as said: the message says what is missing. */
   | { type: 'unclear'; message: string };
 

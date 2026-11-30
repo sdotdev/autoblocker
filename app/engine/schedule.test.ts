@@ -103,7 +103,7 @@ Science 11-12`;
 
   test('lunch every day is a lesson inside school on school days and its own block at the weekend', () => {
     const r = say(say(blank(), 'school mon-fri 8:30-3:30').state, 'lunch 12-1 every day');
-    expect(r.lines).toEqual(['Added Lunch 12:00-1:00 pm Mon-Fri inside School.', 'Added Lunch 12:00-1:00 pm every Sat, Sun.']);
+    expect(r.lines).toEqual(['Added Lunch 12:00-1:00 pm every day: inside School on Mon-Fri, and on its own on Sat, Sun.']);
     expect(lessonsOf(r.state)).toEqual(['Lunch 12:00-13:00']);
     expect(anchor(r.state, 'Lunch')).toMatchObject({ days: [0, 6], startMin: parseClock('12:00') });
   });

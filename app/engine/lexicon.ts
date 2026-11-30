@@ -1,5 +1,6 @@
 // Words that say what kind of thing a sentence is about, shared by every reader.
 
+import { distance } from './match.ts';
 import { titleCase } from './when.ts';
 import type { AnchorType, Category, Size } from './types.ts';
 
@@ -42,16 +43,25 @@ const strip = (text: string, ...parts: (string | undefined)[]): string => {
 };
 export { strip };
 
+/** Joining and linking words that mean nothing at the edge of a name: "School is", "Revision takes", "for". */
+const EDGE = new Set(['by', 'before', 'until', 'till', 'for', 'on', 'at', 'from', 'in', 'to', 'of', 'with', 'and', 'or', 'is', 'are', 'was', 'am', 'be', 'will', 'takes', 'take', 'lasts', 'needs', 'about', 'around', 'only', 'just', 'approximately']);
+
 /** A readable title from what is left after the dates, times and verbs are taken out. */
 export function titleOf(text: string): string {
-  const t = text
-    .replace(/\b(i have to|i've got to|ive got to|i need to|i gotta|i must|i should|i want to|i have|i've|ive|i got|i'm|im|have to|need to|gotta|must|should|got to|got|to do|todo|to-do|do|finish|complete|work on|remind me to|add|put|schedule)\b/g, ' ')
+  const words = text
+    .replace(/\b(i have to|i've got to|ive got to|i need to|i gotta|i must|i should|i want to|i have|i've|ive|i got|i'm|im|have to|need to|gotta|must|should|got to|got|to do|todo|to-do|do|finish|complete|work on|remind me to|add|put|schedule|book|arrange)\b/g, ' ')
     .replace(/\b(quick|quickly|short|tiny)\b/g, ' ')
-    .replace(/\b(by|due|before|until|till|for|on|at|from|in|this|next|the|a|an|some|now|right now|asap|immediately|please|today|tonight|tomorrow)\b/g, ' ')
+    .replace(/\b(due|this|next|the|a|an|some|now|right now|asap|immediately|please|today|tonight|tomorrow|yesterday)\b/g, ' ')
     .replace(/[^\p{L}\p{N}' &/+-]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/^my /, '');
+    .replace(/^my /, '')
+    .split(' ')
+    .filter((w) => w !== '');
+  // "by", "for", "is" and the like are dropped at either end, but kept inside ("read chapter 4 for english").
+  while (words.length > 0 && EDGE.has(words[0])) words.shift();
+  while (words.length > 0 && EDGE.has(words[words.length - 1])) words.pop();
+  const t = words.join(' ');
   return t === '' ? '' : t[0].toUpperCase() + t.slice(1);
 }
 
@@ -84,6 +94,9 @@ export const sizeFromMinutes = (m: number): Size => sizeOf('', m);
 /** Whether a title is clearly for yourself (the gym, chores) and so may not use school time. */
 export const isPersonal = (title: string): boolean => PERSONAL.test(title.toLowerCase()) && !STUDY.test(title.toLowerCase()) && !SCHOOLISH_BREAK.test(title.toLowerCase());
 
+/** School subjects inside a title get their capital: "read chapter 4 for english" -> "read chapter 4 for English". */
+const capSubjects = (t: string): string => t.replace(new RegExp(`\\b(?:${SUBJECTS.join('|')})\\b`, 'g'), (w) => (w === 'pe' || w === 'ict' || w === 'rs' || w === 're' || w === 'dt' || w === 'pshe' ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)));
+
 /**
  * Put back the capitals the person typed: find the lower-case phrase in what they typed.
  * `last` takes the final occurrence, for the new name in "rename maths to Math".
@@ -95,9 +108,40 @@ export function original(raw: string, lowered: string, last = false): string {
   const cap = (s: string) => (s === s.toLowerCase() ? s[0].toUpperCase() + s.slice(1) : s);
   if (i < 0) return cap(lowered);
   const typed = raw.slice(i, i + lowered.length);
-  // All lower case as typed: keep the tidied form ("maths" -> "Maths", "pe" -> "PE").
-  return typed === typed.toLowerCase() ? cap(lowered) : typed[0].toUpperCase() + typed.slice(1);
+  // All lower case as typed: keep the tidied form ("maths" -> "Maths", "pe" -> "PE"), subjects with capitals.
+  return typed === typed.toLowerCase() ? capSubjects(cap(lowered)) : typed[0].toUpperCase() + typed.slice(1);
 }
 
 /** "a", "a and b", "a, b and c". */
 export const andList = (xs: string[]): string => (xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
+/** Cut a title that is far too long, at a word, with an ellipsis. */
+export function clip(title: string, max = 60): string {
+  if (title.length <= max) return title;
+  const cut = title.slice(0, max - 1);
+  const at = cut.lastIndexOf(' ');
+  return `${(at > max / 2 ? cut.slice(0, at) : cut).replace(/[\s,;:-]+$/, '')}…`;
+}
+
+// ----------------------------------------------------------------- typos
+
+const WORD_FIXES: Record<string, string> = {
+  ovr: 'over', hw: 'homework', hmwk: 'homework', hmwrk: 'homework', tonite: 'tonight', '2nite': 'tonight', tonigt: 'tonight', tmoro: 'tomorrow', '2moro': 'tomorrow',
+  mondy: 'monday', moday: 'monday', mnday: 'monday', sundy: 'sunday', frday: 'friday', fryday: 'friday', firday: 'friday', fridya: 'friday', fridy: 'friday',
+  wensday: 'wednesday', wednsday: 'wednesday', wendsday: 'wednesday', wedensday: 'wednesday', wedsday: 'wednesday', thurday: 'thursday', thusday: 'thursday', thrusday: 'thursday', thursdy: 'thursday',
+  tuesady: 'tuesday', tusday: 'tuesday', tueday: 'tuesday', teusday: 'tuesday', saterday: 'saturday', saturdy: 'saturday', satruday: 'saturday', sautrday: 'saturday',
+  yesterdy: 'yesterday', tomorow: 'tomorrow', tommorow: 'tomorrow', tommorrow: 'tomorrow', tomorro: 'tomorrow', tomorrw: 'tomorrow', tmorrow: 'tomorrow', tomoz: 'tomorrow',
+  homwork: 'homework', homeowrk: 'homework', homewrok: 'homework', hoemwork: 'homework', minuets: 'minutes', miniutes: 'minutes', minuts: 'minutes', didnt: "didn't", dont: "don't",
+};
+const FUZZY = ['wednesday', 'thursday', 'saturday', 'tuesday', 'yesterday', 'tomorrow', 'homework', 'tonight'];
+
+/** Slips in the words the reader depends on (days, "tomorrow", "over"), mended before anything is read. */
+export function fixTypos(text: string): string {
+  return text.replace(/[a-z0-9']+/g, (w) => {
+    const fixed = WORD_FIXES[w];
+    if (fixed) return fixed;
+    if (w.length < 7 || FUZZY.includes(w) || FUZZY.some((v) => w === `${v}s`)) return w;
+    const near = FUZZY.filter((v) => Math.abs(v.length - w.length) <= 1 && distance(w, v) === 1);
+    return near.length === 1 ? near[0] : w;
+  });
+}

@@ -10,7 +10,8 @@ import { blocksOfDay } from './calendar.ts';
 import type { Applied, Intent, ParseContext } from './intent.ts';
 import { activeDay } from './plan.ts';
 import type { State } from './state.ts';
-import { at, clock12, dateLabel, dayLabel, minuteOf, minutesText, weekday } from './time.ts';
+import { score } from './match.ts';
+import { at, clock12, dateLabel, dateShort, dayLabel, dayOn, minuteOf, minutesText, weekday } from './time.ts';
 import type { Block } from './types.ts';
 import { clockIn, dateIn, timeSpan } from './when.ts';
 
@@ -39,8 +40,25 @@ export function parseAsk(text: string, ctx: ParseContext): Intent | null {
   if (/\b(?:free|available|spare)\b/.test(text) && /^(?:when|what time|any|do i have any|how much|find|is there any|am i|have i got any|when's|whens)\b/.test(text)) {
     return { type: 'ask', q: 'free', day };
   }
-  if (/^(?:what(?:'s| is)? (?:on|happening|going on|planned|up)|what do i have|what have i got|what am i doing|what(?:'s| is) (?:my|the) (?:day|plan|schedule|agenda)|whats (?:on|my day|the plan)|(?:my |the |today's |tomorrow's )?(?:day|agenda|schedule|plan)\b|do i have (?:anything|school|plans))/.test(text)) {
+  if (/^(?:what(?:'s| is)? (?:on|happening|going on|planned|up)|what do i have|what have i got|what am i doing|what(?:'s| is) (?:my|the) (?:day|plan|schedule|agenda)|whats (?:on|my day|the plan)|do i have (?:anything|school|plans))/.test(text)) {
     return { type: 'ask', q: 'agenda', day };
+  }
+  // "my schedule", "schedule friday", "plan for tomorrow": the day's plan. "schedule piano on tuesday" is a thing to add.
+  const noun = /^(?:(my|the|today's|tomorrow's) )?(day|agenda|schedule|plan)\b(.*)$/.exec(text);
+  if (noun) {
+    const rest = (date ? noun[3].replace(date.matched, ' ') : noun[3]).replace(/\b(?:for|on|is|please|today|tomorrow|this|week|look|like|then|now|again|me)\b/g, ' ').trim();
+    if (rest === '' && (noun[1] || date || noun[3].trim() === '')) return { type: 'ask', q: 'agenda', day };
+  }
+  // "what's left today": the rest of the day.
+  if (/^(?:what(?:'s| is)? (?:left|remaining|still to do|to do)|what do i (?:still )?(?:have|need to do)(?: left)?|what(?:'s| is) (?:left|remaining) to do)(?: today| tonight| for today)?$/.test(text)) {
+    return { type: 'ask', q: 'agenda', day: ctx.day, exact: true };
+  }
+  // "when is maths", "what time is the dentist": the next time it is on.
+  const when = /^(?:when(?:'s| is| are| does| do i have| do we have| have i got)?|what time(?: is| does| do i have)?|whens) (?:my |the |our )?(.+?)(?: (?:start|begin|finish|end|on))?$/.exec(text);
+  if (when && !/\b(?:free|available|spare)\b/.test(when[1])) {
+    const day2 = date ? date.day : undefined;
+    const what = when[1].replace(date?.matched ?? '\u0000', ' ').trim();
+    if (what !== '' && !/^(?:next|now|it|that|this)$/.test(what)) return { type: 'ask', q: 'when', day: day2 ?? ctx.day, what, ...(day2 === undefined ? {} : { exact: true }) };
   }
   return null;
 }
@@ -121,10 +139,10 @@ function free(state: State, day: number, now: number): string {
   return lines.join('\n');
 }
 
-function agenda(state: State, day: number, now: number, short = false): string {
-  const blocks = blocksOfDay(state, day, now).filter(listed);
+function agenda(state: State, day: number, now: number, short = false, left = false): string {
+  const blocks = blocksOfDay(state, day, now).filter(listed).filter((b) => !left || b.end > now);
   const when = dayName(day, now, state);
-  if (blocks.length === 0) return `Nothing is planned ${when}.`;
+  if (blocks.length === 0) return left ? `Nothing else is planned ${when}.` : `Nothing is planned ${when}.`;
   const all = blocksOfDay(state, day, now);
   const parts = blocks.map((b) => {
     if (b.container) {
@@ -202,6 +220,22 @@ function isFree(state: State, i: Extract<Intent, { type: 'ask' }>, now: number):
   return `Yes, you are free at ${when}${upcoming ? `, until ${clock12(upcoming.start)} (${upcoming.label})` : ''}.`;
 }
 
+/** "when is maths": the next time something with that name is on, from today (or the day asked about). */
+function whenIs(state: State, i: Extract<Intent, { type: 'ask' }>, now: number): string {
+  const today = activeDay(now, state.rules);
+  const what = i.what ?? '';
+  const from = Math.max(today, i.exact ? i.day : today);
+  const pool = state.blocks.filter((b) => (b.kind === 'lesson' || b.kind === 'anchor' || b.kind === 'task' || b.kind === 'goal') && b.end > now && activeDay(b.start, state.rules) >= from && (!i.exact || activeDay(b.start, state.rules) === i.day));
+  const top = Math.max(0, ...pool.map((b) => score(what, b.label)));
+  const hit = top === 0 ? undefined : pool.filter((b) => score(what, b.label) === top).sort((a, b) => a.start - b.start)[0];
+  if (!hit) {
+    const where = i.exact ? ` on ${dateShort(i.day)}` : ' coming up';
+    return `I couldn't find "${what}"${where}.`;
+  }
+  const d = activeDay(hit.start, state.rules);
+  return d === today || d === today + 1 ? `${hit.label} is ${dayOn(d, today)}, ${range(hit)}.` : `${hit.label} is ${i.exact ? '' : 'next '}${dayOn(d, today)}, ${range(hit)}.`;
+}
+
 export function answer(s: State, i: Extract<Intent, { type: 'ask' }>, now: number): Applied {
   const today = activeDay(now, s.rules);
   const done = (message: string, shift?: number): Applied => ({ state: s, ok: true, message, ...(shift === undefined ? {} : { shift }) });
@@ -211,9 +245,13 @@ export function answer(s: State, i: Extract<Intent, { type: 'ask' }>, now: numbe
     case 'free':
       return done(free(s, i.day, now));
     case 'agenda':
-      return done(agenda(s, i.day, now));
+      return done(agenda(s, i.day, now, false, i.exact === true));
     case 'isfree':
       return done(isFree(s, i, now));
+    case 'when': {
+      const message = whenIs(s, i, now);
+      return message.startsWith("I couldn't") ? { state: s, ok: false, message } : done(message);
+    }
     case 'show':
       return done(`Showing ${dateLabel(i.day)}${i.day === today ? ' (today)' : ''}. ${agenda(s, i.day, now, true)}`, i.day - today);
   }

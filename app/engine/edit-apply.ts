@@ -1,14 +1,14 @@
 // Applying edits and deletes. The thing meant is found by fuzzy title; if two fit equally well
 // the answer lists them instead of guessing. A change that would break a rule is refused whole.
 
-import { conflict } from './conflict.ts';
+import { conflict, suggestion } from './conflict.ts';
 import type { Applied, Intent } from './intent.ts';
 import { STUDY, andList, sizeFromMinutes } from './lexicon.ts';
 import { lookup } from './match.ts';
 import { DEFAULT_MINUTES, activeDay } from './plan.ts';
 import { clash } from './schedule-apply.ts';
 import { reflow, removeTask, type State } from './state.ts';
-import { at, clock12, dayLabel, minutesText, weekday } from './time.ts';
+import { at, clock12, dateShort, dayLabel, dayOn, minutesText, weekday } from './time.ts';
 import type { Anchor, Goal, Lesson, Task } from './types.ts';
 import { daysLabel, nearest, timeSpan } from './when.ts';
 
@@ -58,10 +58,19 @@ function describe(t: Target, today: number): string {
   }
 }
 
+/** A day word to tell two things of the same name apart: "today", "thursday", "fri 4 dec". */
+function dayHint(t: Target, today: number): string {
+  if (t.kind === 'task') return dayLabel(t.t.due, today);
+  if (t.kind === 'goal') return '';
+  if (t.kind === 'anchor' && t.a.date !== undefined) return dayLabel(t.a.date, today);
+  const days = t.kind === 'lesson' ? lessonDays(t.a, t.l) : t.a.days;
+  return days.length > 0 ? dayName(days[0]).toLowerCase() : '';
+}
+
 type Picked = { t: Target } | { fail: string };
 
 /** The one thing a phrase names, among the kinds that make sense for the edit. */
-function pick(state: State, what: string, on: number | undefined, kinds: Kind[], today: number): Picked {
+function pick(state: State, what: string, on: number | undefined, kinds: Kind[], today: number, verb = ''): Picked {
   if (what === '') return { fail: 'Which one? Say its name.' };
   const pool = targetsOf(state, today).filter((t) => kinds.includes(t.kind));
   let found = lookup(pool, what, titleOf);
@@ -76,7 +85,10 @@ function pick(state: State, what: string, on: number | undefined, kinds: Kind[],
   if ('none' in found) return { fail: `I could not find "${what}".` };
   if ('many' in found) {
     const list = [...new Set(found.many.map((x) => describe(x, today)))];
-    return { fail: `Which one: ${list.join('; ')}? Say it again with the day or more of the name.` };
+    const days = [...new Set(found.many.map((x) => dayHint(x, today)).filter((d): d is string => d !== ''))].slice(0, 2);
+    const say = (d: string) => `"${[verb, what, d === '' ? '' : /^(?:today|tomorrow|yesterday)$/.test(d) ? d : `on ${d}`].filter((w) => w !== '').join(' ')}"`;
+    const example = verb === '' ? 'with more of the name' : days.length >= 2 ? `like ${say(days[0])} or ${say(days[1])}` : days.length === 1 ? `like ${say(days[0])}` : 'with more of the name';
+    return { fail: `Which one: ${list.join('; ')}? Say it again with the day, ${example}.` };
   }
   return { t: found.hit };
 }
@@ -88,7 +100,7 @@ const swap = (anchors: Anchor[], id: string, f: (a: Anchor) => Anchor): Anchor[]
 
 export function applyDelete(state: State, i: Extract<Intent, { type: 'delete' }>, now: number): Applied {
   const today = activeDay(now, state.rules);
-  const p = pick(state, i.what, i.on, ['anchor', 'lesson', 'task', 'goal'], today);
+  const p = pick(state, i.what, i.on, ['anchor', 'lesson', 'task', 'goal'], today, 'delete');
   if ('fail' in p) return { state, ok: false, message: p.fail };
   const t = p.t;
   const done = (next: State, message: string): Applied => ({ state: reflow(next, now, `${titleOf(t)} was removed`), ok: true, changed: true, message });
@@ -123,7 +135,7 @@ const dayName = (d: number): string => ['Sunday', 'Monday', 'Tuesday', 'Wednesda
 // ------------------------------------------------------------------ rename
 
 export function applyRename(state: State, i: Extract<Intent, { type: 'rename' }>, now: number): Applied {
-  const p = pick(state, i.what, i.on, ['anchor', 'lesson', 'task', 'goal'], activeDay(now, state.rules));
+  const p = pick(state, i.what, i.on, ['anchor', 'lesson', 'task', 'goal'], activeDay(now, state.rules), 'rename');
   if ('fail' in p) return { state, ok: false, message: p.fail };
   const to = i.to.trim();
   if (to === '') return { state, ok: false, message: 'Rename it to what?' };
@@ -198,7 +210,7 @@ function moveAnchor(state: State, a: Anchor, time: NewTime, day: number | undefi
     const without = reflow(withAnchors(state, state.anchors.filter((x) => x.id !== a.id)), now);
     const category = STUDY.test(title.toLowerCase()) ? 'study' : 'personal';
     const stop = conflict(without, d, at(d, time.startMin), at(d, time.endMin), category, now);
-    if (stop) return refuse(`${title} cannot go there. ${stop}`);
+    if (stop) return refuse(`${title} cannot go there. ${stop}${suggestion(without, title, d, time.endMin - time.startMin, category, now, time.startMin)}`);
     const next = reflow(withAnchors(state, swap(state.anchors, a.id, (x) => ({ ...x, date: d, ...time }))), now, `${title} was moved`);
     return { state: next, ok: true, changed: true, message: `${title} is now ${dayLabel(d, today)} at ${clock12(at(d, time.startMin))}${what === 'length' ? `, for ${minutesText(time.endMin - time.startMin)}` : ''}. The rest moved around it.` };
   }
@@ -219,17 +231,18 @@ function moveAnchor(state: State, a: Anchor, time: NewTime, day: number | undefi
 
 export function applyMove(state: State, i: Extract<Intent, { type: 'move' }>, now: number): Applied {
   const today = activeDay(now, state.rules);
-  const p = pick(state, i.what, i.on, ['anchor', 'lesson', 'task', 'goal'], today);
+  const p = pick(state, i.what, i.on, ['anchor', 'lesson', 'task', 'goal'], today, 'move');
   if ('fail' in p) return { state, ok: false, message: p.fail };
   const t = p.t;
   const refuse = (message: string): Applied => ({ state, ok: false, message });
 
   if (t.kind === 'task') {
-    if (i.startMin !== undefined || i.window) {
+    if (i.startMin !== undefined || i.window || i.byMin !== undefined) {
       return refuse(`${t.t.title} is a task, so I choose the time. Say a day, like "push ${t.t.title.toLowerCase()} to friday", or add it at a fixed time, like "${t.t.title.toLowerCase()} at 4pm".`);
     }
     const planned = state.blocks.find((b) => b.sourceId === t.t.id && b.kind === 'task' && !b.locked && b.end > now);
     const from = Math.max(today, t.t.notBefore ?? today, planned ? activeDay(planned.start, state.rules) : today);
+    if (i.by === undefined && i.day === undefined) return refuse(`Push ${t.t.title} to when? Say a day, like "push ${t.t.title.toLowerCase()} to friday".`);
     const day = i.by !== undefined ? from + i.by : i.day!;
     if (day < today) return refuse('That day has already passed.');
     const due = Math.max(t.t.due, day);
@@ -249,6 +262,11 @@ export function applyMove(state: State, i: Extract<Intent, { type: 'move' }>, no
 
   const a = t.a;
   const old = t.kind === 'lesson' ? t.l : a;
+  if (i.byMin !== undefined) {
+    const to = { startMin: old.startMin + i.byMin, endMin: old.endMin + i.byMin };
+    if (to.startMin < 0 || to.endMin > 1439) return refuse(`${old.title} cannot move that far: it would go past the end of the day.`);
+    i = { ...i, startMin: to.startMin, endMin: to.endMin, loose: false };
+  }
   if (i.startMin === undefined && (i.day === undefined || t.kind === 'lesson')) {
     return refuse(
       t.kind === 'lesson'
@@ -283,11 +301,11 @@ export function applyMove(state: State, i: Extract<Intent, { type: 'move' }>, no
 export function applySkip(state: State, i: Extract<Intent, { type: 'skip' }>, now: number): Applied {
   const today = activeDay(now, state.rules);
   if (i.day < today) return { state, ok: false, message: 'That day has already passed.' };
-  const p = pick(state, i.what, i.day, ['anchor', 'lesson'], today);
+  const p = pick(state, i.what, i.day, ['anchor', 'lesson'], today, 'cancel');
   if ('fail' in p) return { state, ok: false, message: p.fail };
   const t = p.t;
   if (t.kind === 'task' || t.kind === 'goal') return { state, ok: false, message: 'That is not something with a day.' };
-  const when = dayLabel(i.day, today);
+  const when = dayOn(i.day, today);
   if (t.kind === 'anchor' && t.a.date !== undefined) {
     const next = reflow(withAnchors(state, state.anchors.filter((a) => a.id !== t.a.id)), now, `${t.a.title} was cancelled`);
     return { state: next, ok: true, changed: true, message: `${t.a.title} ${when} is removed. The time is yours.` };
@@ -310,7 +328,7 @@ export function applyEarly(state: State, i: Extract<Intent, { type: 'early' }>, 
   if ('fail' in p) return refuse(p.fail);
   if (p.t.kind !== 'anchor') return refuse('That does not have an end time.');
   const a = p.t.a;
-  const when = dayLabel(i.day, today);
+  const when = dayOn(i.day, today);
   if (i.endMin <= a.startMin) return refuse(`${a.title} starts at ${clock12(a.startMin)}, so it cannot end at ${clock12(i.endMin)}. To skip the day say "no ${a.title.toLowerCase()} ${when}".`);
   if (i.endMin >= a.endMin) return refuse(`${a.title} already ends at ${clock12(a.endMin)}${a.endMin === i.endMin ? '' : ', which is earlier than that'}.`);
   const d = weekday(i.day);

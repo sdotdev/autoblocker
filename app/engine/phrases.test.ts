@@ -35,6 +35,13 @@ const PHRASES = [
   '', '   ', '???', '9', '9-10', '12:00', 'at', 'every', 'mon', 'mon-fri', 'tue thu', 'to', '😀', 'a'.repeat(300), '1/2', 'monday:', 'monday:\n', ';;;', '\n\n', 'and', 'then', ', and then,',
   'school 25:00-30:00 mon', 'maths mon 10-9', 'work mon 0-0', 'gym at 99', 'sleep 0 hours', 'I need 50 hours sleep', 'wake at 25',
   'push the essay to 2020-01-01', 'move gym to yesterday', 'dec 40', 'the 0th',
+  // what a first-time tester typed
+  'hi', 'help', 'what can you do', 'asdfghjkl', 'oops', 'undo', "I'm tired", 'when is maths', "what's left today", 'push gym back 30 minutes', 'swap maths and english',
+  'move the dentist', 'maths homework done', 'running late', 'gym ran 20 over', 'schedule piano on tuesday at 5pm', 'put dentist at 4pm tomorrow',
+  'school is 8:30 to 3:30 monday to friday', 'read chapter 4 for english for monday', 'revision takes 2 hours', 'Free period tuesday 11-12',
+  'mathss ran 20 ovr', 'gymm at 6', 'meeting yesturday 3pm', 'didnt finish histroy', 'gym at 25', 'gym at 6:99pm', 'gym at 530pm friday', 'gym at six', 'gym 6',
+  'gym tonight', 'gym at 7', 'gym every day at 7', 'party at 9 saturday', 'club at 11', '6am gym', 'homework due 5/12', 'add science on tuesday 10am for 90 minutes',
+  'cancel maths', 'no school today', 'dentist 9am friday', 'finished the essay', 'lunch 12-1 every day', 'x '.repeat(3000), 'revise '.repeat(200),
 ];
 
 describe('a wide net of phrases', () => {

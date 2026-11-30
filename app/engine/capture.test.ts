@@ -98,7 +98,7 @@ describe('adding things', () => {
   test('"I have to do the worksheet now" starts at this minute', () => {
     const r = capture(week(T(MON, '16:40')), 'I have to revise for the essay now for 30 minutes', T(MON, '16:42'));
     expect(r.ok).toBe(true);
-    expect(span(named(r.state, 'Revise essay'))).toBe('16:45-17:15');
+    expect(span(named(r.state, 'Revise for essay'))).toBe('16:45-17:15');
     expect(r.message).toContain('starts now');
   });
 });
@@ -108,20 +108,20 @@ describe('what school does not allow', () => {
     const s = week(T(MON, '09:40'));
     const r = capture(s, 'gym at 1:30pm', T(MON, '09:40'));
     expect(r.ok).toBe(false);
-    expect(r.message).toBe('Gym cannot go there. You are in History then, from 1:00 pm to 2:00 pm.');
+    expect(r.message).toMatch(/^Gym cannot go there\. You are in History then, from 1:00 pm to 2:00 pm\. The closest times that work today are /);
     expect(r.state).toBe(s);
   });
 
   test('"gym at 12:15" is refused too: free periods in school are for study, with the earliest time that works', () => {
     const r = capture(week(T(MON, '09:40')), 'gym at 12:15 for 30 min', T(MON, '09:40'));
     expect(r.ok).toBe(false);
-    expect(r.message).toBe('Gym cannot go there. That is during School, which ends at 3:30 pm. The earliest outside it is 3:50 pm.');
+    expect(r.message).toMatch(/^Gym cannot go there\. That is during School, which ends at 3:30 pm\. The earliest outside it is 3:50 pm\. The closest times that work today are 3:50 pm/);
   });
 
   test('"project work at 12:15" is accepted, as study placed in the free period', () => {
     const r = capture(week(T(MON, '09:40')), 'project work at 12:15 for 30 min', T(MON, '09:40'));
     expect(r.ok).toBe(true);
-    expect(r.message).toContain('is study, so it goes in a free period');
+    expect(r.message).toContain('is set for today at 12:15 pm, in a free period at School');
     const b = named(r.state, 'Project work')!;
     expect(b.parentId).toBe('anchor:school:' + MON);
   });

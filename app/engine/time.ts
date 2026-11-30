@@ -79,8 +79,21 @@ export function dayLabel(day: number, from: number): string {
   if (diff === 1) return 'tomorrow';
   if (diff === -1) return 'yesterday';
   if (diff > 1 && diff < 7) return dayName(day);
+  return dateShort(day);
+}
+
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "Mon 7 Dec": a date that cannot be read two ways. */
+export function dateShort(day: number): string {
   const { m, d } = civilFromDays(day);
-  return `${d}/${m}`;
+  return `${dayName(day).slice(0, 3)} ${d} ${MONTHS_SHORT[m - 1]}`;
+}
+
+/** "today", "tomorrow", or "on Fri 4 Dec": for a sentence like "Maths on Fri 4 Dec is off". */
+export function dayOn(day: number, from: number): string {
+  const diff = day - from;
+  return diff === 0 ? 'today' : diff === 1 ? 'tomorrow' : diff === -1 ? 'yesterday' : `on ${dateShort(day)}`;
 }
 
 export const minutesText = (n: number): string => {

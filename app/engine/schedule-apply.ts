@@ -164,6 +164,11 @@ export function applyEntry(state: State, e: Entry, now: number): Applied {
       if (!group) group = { id: anchor.id, title, lesson: false, created: true };
     }
   }
+  // Inside School on some days and on its own on the rest: one sentence, not two.
+  if (host && standalone.length > 0 && pieces.length === 2) {
+    const inHost = days.filter((d) => host.days.includes(d));
+    pieces.splice(0, pieces.length, `Added ${title} ${timeSpan(e.startMin, e.endMin)} ${daysLabel(days)}: inside ${host.title} on ${daysLabel(inHost)}, and on its own on ${daysLabel(standalone)}.${note}`);
+  }
   const next = reflow({ ...state, anchors, nextId }, now, 'your timetable changed');
   return { state: next, ok: true, changed: true, message: pieces.join('\n'), group };
 }
@@ -198,4 +203,13 @@ export function applyGoal(state: State, i: Extract<Intent, { type: 'goal' }>, no
     changed: true,
     message: `${old ? 'Updated' : 'Added'} goal ${title}: ${minutesText(i.targetMin)} a week${i.note ? ` (${i.note})` : ''}, in blocks of up to ${minutesText(i.blockMin)}. It has no fixed time, so I place it in ${where} and each block says why.`,
   };
+}
+
+/**
+ * The message for a lesson that would overlap another in the same block on a shared day, or null.
+ * Used when a lesson is saved from the timetable screen; typed lessons are refused the same way in applyEntry.
+ */
+export function lessonOverlap(parent: Anchor, lessonId: string, days: number[], startMin: number, endMin: number): string | null {
+  const hit = (parent.lessons ?? []).find((l) => l.id !== lessonId && lessonDays(parent, l).some((d) => days.includes(d)) && overlap(startMin, endMin, l.startMin, l.endMin));
+  return hit ? `That overlaps ${hit.title}, which is ${timeSpan(hit.startMin, hit.endMin)}. Change one of the times so they do not overlap.` : null;
 }

@@ -136,13 +136,13 @@ describe('edits and deletes', () => {
   });
 
   test('the older cancel phrases are unchanged', () => {
-    expect(say('no maths today')).toEqual({ type: 'cancel', what: 'maths' });
+    expect(say('no maths today')).toEqual({ type: 'cancel', what: 'maths', day: MON });
     expect(say('history was cancelled')).toEqual({ type: 'cancel', what: 'history' });
     expect(say('cancel science')).toEqual({ type: 'cancel', what: 'science' });
   });
 
   test('move with nowhere to move to says so', () => {
-    expect(say('move gym')).not.toMatchObject({ type: 'move' });
+    expect(say('move gym')).toEqual({ type: 'move', what: 'gym' });
     expect(say('move gym to the moon').type).toBe('unclear');
   });
 });

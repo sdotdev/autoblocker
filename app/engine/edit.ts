@@ -94,6 +94,18 @@ export function parseEdit(text: string, ctx: ParseContext): Intent | null {
   m = new RegExp(`^make ${THE}(.+?) (${Object.keys(SIZES).join('|')})$`).exec(text);
   if (m) return { type: 'size', what: whatOf(m[1]), size: SIZES[m[2]] };
 
+  // "push gym back 30 minutes", "move maths 15 minutes earlier": a fixed block shifted by minutes.
+  {
+    const dir = /\b(earlier|sooner|before|forward)\s*$/.test(text) && !/^(?:push|postpone|delay|defer)\b/.test(text) ? -1 : /\bearlier\s*$|\bsooner\s*$/.test(text) ? -1 : 1;
+    const bare = text.replace(/\s+(?:later|earlier|sooner|ahead|forward|back|out)\s*$/, '');
+    const dur = durationIn(bare);
+    if (dur && bare.endsWith(dur.matched)) {
+      const head = bare.slice(0, bare.length - dur.matched.length).replace(/\s+by\s*$/, '').trim();
+      m = new RegExp(`^(?:push|postpone|delay|defer|bump|move|shift)(?: back| forward)? ${THE}(.+?)(?: back| forward| out)?$`).exec(head);
+      if (m && dur.minutes >= 1 && dur.minutes <= 600 && !/\b(?:to|until|till|onto|at)\b/.test(m[1])) return { type: 'move', ...target(m[1], ctx), byMin: dir * dur.minutes };
+    }
+  }
+
   // "push the essay back a day", "delay it by 2 days".
   m = new RegExp(`^(?:push|postpone|delay|defer|bump)(?: back)? ${THE}(.+?)(?: back| forward| out)? (?:by )?(an? day|an? week|\\w+ days?|\\w+ weeks?)$`).exec(text);
   if (m) {
@@ -103,14 +115,19 @@ export function parseEdit(text: string, ctx: ParseContext): Intent | null {
   }
 
   // "move gym to 7", "change maths to 9-10", "push the essay to tomorrow".
-  m = new RegExp(`^(?:move|push|postpone|delay|defer|reschedule|bump|shift|change|set|put|switch|make)(?: back| forward| out)? ${THE}(.+?)(?: back| forward| out)? (?:to|until|till|onto|for|at) (.+)$`).exec(text);
+  m = new RegExp(`^(move|push|postpone|delay|defer|reschedule|bump|shift|change|set|put|switch|make)(?: back| forward| out)? ${THE}(.+?)(?: back| forward| out)? (?:to|until|till|onto|for|at) (.+)$`).exec(text);
   if (m) {
-    const dest = destination(m[2], ctx);
-    if (dest) return { ...dest, ...target(m[1], ctx) };
+    const dest = destination(m[3], ctx);
+    // "put dentist at 4pm tomorrow" is a new event unless there is a dentist to move.
+    const soft = /^(?:set|put|make)$/.test(m[1]);
+    if (dest) return { ...dest, ...target(m[2], ctx), ...(soft ? { soft: true } : {}) };
     if (/^(?:move|push|postpone|delay|reschedule|bump)\b/.test(text)) {
-      return { type: 'unclear', message: `Move it to when? Say a day or a time, like "${text.split(' ')[0]} ${m[1]} to tomorrow" or "to 7".` };
+      return { type: 'unclear', message: `Move it to when? Say a day or a time, like "${text.split(' ')[0]} ${m[2]} to tomorrow" or "to 7".` };
     }
   }
+  // "move the dentist": it names a thing but not where. If there is no such thing, apply says so.
+  m = new RegExp(`^(?:move|push|postpone|reschedule|delay|bump|shift)(?: back| forward| out)? ${THE}(.+)$`).exec(text);
+  if (m && !/^(?:it|that|this)$/.test(m[1].trim())) return { type: 'move', ...target(m[1], ctx) };
   if (/^(?:delete|remove|rename|move|push|postpone|reschedule|delay)(?: it| that| this)?$/.test(text)) {
     return { type: 'unclear', message: `${text.split(' ')[0][0].toUpperCase()}${text.split(' ')[0].slice(1)} what? Say it with a name, like "move gym to 7", "rename essay to English essay" or "delete the essay".` };
   }

@@ -9,8 +9,22 @@
 import { civilFromDays, daysFromCivil, weekday } from './time.ts';
 
 /** Lower case, plain quotes and dashes, one space between words. */
+const HOUR_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+const HW = Object.keys(HOUR_WORDS).join('|');
+/** "gym at six thirty" -> "gym at 6:30", "half past six" -> "half past 6": spelled-out hours after a time word. */
+function numberWords(t: string): string {
+  const w = (x: string) => String(HOUR_WORDS[x]);
+  return t
+    .replace(new RegExp(`\\b(quarter|half|ten|twenty|five) (past|to) (${HW})\\b`, 'g'), (_m, a, b, c) => `${a} ${b} ${w(c)}`)
+    .replace(
+      new RegExp(`(^|\\s)(at|from|@|until|till) ?(${HW})(?: (thirty|fifteen|forty-? ?five))?\\b(?! (?:min|mins|minutes?|hours?|hrs?|days?|weeks?|more|other|point|times?|thing|of|a|an|the|person|by|each)\\b)`, 'g'),
+      (_m, sp, pre, h, mm) => `${sp}${pre} ${w(h)}${mm ? (mm === 'thirty' ? ':30' : mm === 'fifteen' ? ':15' : ':45') : ''}`,
+    )
+    .replace(new RegExp(`(\\d(?: ?[ap]m)?) (to|until|till|-) (${HW})\\b(?! (?:min|mins|minutes?|hours?|hrs?|days?|weeks?|more|other|point|times?|thing|of|a|an|the|person|by|each)\\b)`, 'g'), (_m, a, b, c) => `${a} ${b} ${w(c)}`);
+}
+
 export const norm = (s: string): string =>
-  s.toLowerCase().replace(/[’‘`]/g, "'").replace(/[–—−]/g, '-').replace(/\s+/g, ' ').trim();
+  numberWords(s.toLowerCase().replace(/[’‘`]/g, "'").replace(/[–—−]/g, '-').replace(/\s+/g, ' ').trim());
 
 const ACRONYMS: Record<string, string> = { pe: 'PE', re: 'RE', rs: 'RS', ict: 'ICT', cs: 'CS', dt: 'DT', pshe: 'PSHE', it: 'IT' };
 
@@ -150,7 +164,20 @@ export function dateIn(text: string, today: number, o: { includeToday?: boolean 
     }
   }
 
-  const rel = /\b(day after tomorrow|today|tonight|tomorrow|tmrw|tmw|2moro)\b/.exec(text);
+  // "5/12" is the 5th of December (day first), "5/12/2026" too; not "1/2 hour".
+  const slash = /\b(?:(?:on|by|due|before|until) )?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b(?! ?(?:am|pm|:|min|mins|minutes?|h\b|hrs?\b|hours?|pages?|of\b))/.exec(text);
+  if (slash) {
+    const d = Number(slash[1]);
+    const m = Number(slash[2]);
+    const yy = slash[3] === undefined ? null : Number(slash[3]) < 100 ? 2000 + Number(slash[3]) : Number(slash[3]);
+    if (m >= 1 && m <= 12) {
+      const here = valid(yy ?? now.y, m, d);
+      const day = yy !== null ? here : here !== null && here >= today ? here : valid(now.y + 1, m, d);
+      if (day !== null) return { day, matched: slash[0] };
+    }
+  }
+
+  const rel = /\b(day after tomorrow|yesterday|today|tonight|tomorrow|tmrw|tmw|2moro)\b/.exec(text);
   const wd = new RegExp(String.raw`\b(?:(this|next|on|by|due|before|until|till) )?(${DAY_TOK})\b`).exec(text);
   const inN = /\bin (\d+|a|an|one|two|three|four|five|six|seven) (day|days|week|weeks)\b/.exec(text);
   const hits = [rel && { at: rel.index, kind: 'rel' }, wd && { at: wd.index, kind: 'wd' }, inN && { at: inN.index, kind: 'in' }]
@@ -160,6 +187,7 @@ export function dateIn(text: string, today: number, o: { includeToday?: boolean 
   if (first === 'rel' && rel) {
     const w = rel[1];
     if (w === 'day after tomorrow') return { day: today + 2, matched: w };
+    if (w === 'yesterday') return { day: today - 1, matched: rel[0] };
     return { day: w === 'today' || w === 'tonight' ? today : today + 1, matched: rel[0] };
   }
   if (first === 'wd' && wd) {
@@ -192,8 +220,10 @@ interface Atom {
 }
 
 const WORD_FRACTION = String.raw`(?:quarter|half|ten|twenty|five) (?:past|to) \d{1,2}`;
-const STRONG = String.raw`(?:noon|midday|midnight|${WORD_FRACTION}|\d{1,2}:\d{2} ?(?:am|pm)?(?![a-z\d])|\d{1,2}\.\d{2} ?(?:am|pm)(?![a-z])|\d{1,2} ?(?:am|pm)(?![a-z])|\d{1,2} ?o'?clock)`;
+const STRONG = String.raw`(?:noon|midday|midnight|${WORD_FRACTION}|\d{1,2}:\d{2} ?(?:am|pm)?(?![a-z\d])|\d{1,2}\.\d{2} ?(?:am|pm)(?![a-z])|\d{3,4} ?(?:am|pm)(?![a-z])|\d{1,2} ?(?:am|pm)(?![a-z])|\d{1,2} ?o'?clock)`;
 const WEAK = String.raw`(?<![\d:.])\d{1,2}(?![\d:.]| ?(?:min|mins|minutes?|h\b|hrs?\b|hours?|%))`;
+/** After "at" or "from" only: "at 530" and "at 1530" are times too. */
+const PACKED = String.raw`(?<![\d:.])\d{3,4}(?![\d:.]| ?(?:min|mins|minutes?|h\b|hrs?\b|hours?|%|st|nd|rd|th))`;
 const RANGE_WORD = String.raw`(?: ?- ?| ?(?:to|until|till|til|through) ?)`;
 
 function atom(s: string): Atom | null {
@@ -207,7 +237,11 @@ function atom(s: string): Atom | null {
     if (w[2] === 'to') return { h: h === 1 ? 12 : h - 1, m: 60 - mins, strong: true };
     return { h, m: mins, strong: true };
   }
-  const n = /^(\d{1,2})(?:[:.](\d{2}))?(?: ?(am|pm))?(?: ?o'?clock)?$/.exec(s)!;
+  // "530pm" is 5:30 pm, "1530" is 15:30, "0830" is 8:30.
+  const packed = /^(\d{1,2})(\d{2})(?: ?(am|pm))?$/.exec(s);
+  if (packed && !/[:.]/.test(s)) s = `${packed[1]}:${packed[2]}${packed[3] ? ' ' + packed[3] : ''}`;
+  const n = /^(\d{1,2})(?:[:.](\d{2}))?(?: ?(am|pm))?(?: ?o'?clock)?$/.exec(s);
+  if (!n) return null;
   const h = Number(n[1]);
   const m = Number(n[2] ?? 0);
   const mer = n[3] as 'am' | 'pm' | undefined;
@@ -227,15 +261,34 @@ export interface Clock {
   loose: boolean;
 }
 
-/** The minutes a single time means when am or pm was not typed. 1 to 6 is the afternoon. */
-function guess(a: Atom, o: { nowMin: number; onToday: boolean }): number {
+/** Things that happen in the evening: a bare 7 to 11 beside one of these means pm. */
+const EVENING = /\b(gym|dinner|supper|clubs?|part(?:y|ies)|films?|movies?|cinema|concert|rehearsals?|training|football|rugby|netball|basketball|hockey|cricket|tennis|band|drinks|games?|tv|telly|bowling|scouts|cadets|guitar|piano|drums|violin|singing|practice|tonight|evening|night|after (?:school|dinner|tea|work)|friends?|hang ?out|calls?|phone|facetime|bed|bedtime)\b/;
+/** Study words: evening work for a single time ("revise at 8"), but not read into a timetable range. */
+const EVENING_STUDY = /\b(homework|revis\w*|study|studying|essay|reading|read|worksheet|coursework|project|assignment|flashcards?|past paper)\b/;
+/** Whether the words around a bare hour already say morning or evening, so nothing needs saying back. */
+export const timeHint = (text: string): 'evening' | 'morning' | null => (MORNING.test(text) ? 'morning' : EVENING.test(text) || EVENING_STUDY.test(text) ? 'evening' : null);
+const MORNING = /\b(breakfast|wake|commute|bus|registration|assembly|paper round|morning|early|before (?:school|work)|alarm)\b/;
+
+/**
+ * The minutes a single time means when am or pm was not typed. The rule is the same everywhere:
+ * 12 is noon; 1 to 6 is the afternoon or evening (5 and 6 are morning beside "breakfast" or "wake");
+ * 7 to 11 is the morning, unless the sentence is about something in the evening (gym, dinner, a party,
+ * "tonight", homework) and then it is pm. With nothing to go on, a time that is today and whose morning has
+ * already gone means the evening ("meet sam at 9" at 10:45 am).
+ */
+function guess(a: Atom, o: { nowMin: number; onToday: boolean; text?: string; study?: boolean }): number {
   if (a.fixed !== undefined) return a.fixed;
   if (a.mer === 'pm') return (a.h % 12) * 60 + 720 + a.m;
   if (a.mer === 'am') return (a.h % 12) * 60 + a.m;
   if (a.h === 12) return 720 + a.m;
-  if (a.h >= 1 && a.h <= 6) return (a.h + 12) * 60 + a.m;
+  const t = o.text ?? '';
+  const morning = MORNING.test(t);
+  const evening = EVENING.test(t) || (o.study !== false && EVENING_STUDY.test(t));
+  if (a.h >= 1 && a.h <= 6) return ((morning && !evening && a.h >= 5 ? a.h : a.h + 12) * 60) + a.m;
+  if (evening && !morning) return (a.h + 12) * 60 + a.m;
+  // Nothing says which: the morning, unless it is today and the morning is already gone.
   const am = a.h * 60 + a.m;
-  return o.onToday && am <= o.nowMin ? am + 720 : am;
+  return o.onToday && !morning && am <= o.nowMin ? am + 720 : am;
 }
 
 /** Every reading of a time that has no am or pm: the morning one and the afternoon one. */
@@ -247,7 +300,7 @@ function candidates(a: Atom): number[] {
 }
 
 /** A range such as "8:30-3:30": the start by the usual guess, the end the first time after it. */
-function resolveRange(a: Atom, b: Atom, o: { nowMin: number; onToday: boolean }): [number, number] {
+function resolveRange(a: Atom, b: Atom, o: { nowMin: number; onToday: boolean; text?: string; study?: boolean }): [number, number] {
   let start: number;
   if (a.mer === undefined && a.fixed === undefined && b.mer !== undefined) {
     // "4-9pm": the start is whichever reading makes the shortest stretch to the end.
@@ -274,14 +327,14 @@ export function clockIn(text: string, o: { nowMin: number; onToday: boolean; bar
     if (!a || !b) continue;
     const prefixed = /^(?:from|at|@)/.test(r[0]);
     if (!(a.strong || b.strong || prefixed || o.bare)) continue;
-    const [startMin, endMin] = resolveRange(a, b, o);
+    const [startMin, endMin] = resolveRange(a, b, { ...o, text: o.bare ? '' : text, study: false });
     return { startMin, endMin: endMin > startMin ? endMin : 24 * 60 - 1, matched: r[0], loose: false };
   }
-  const single = new RegExp(`\\b(?:(at|from|@) ?)?(${STRONG})`).exec(text) ?? new RegExp(String.raw`(?:^|\s)(?:(at|from) ?|@ ?)(${WEAK})`).exec(text);
+  const single = new RegExp(`\\b(?:(at|from|@) ?)?(${STRONG})`).exec(text) ?? new RegExp(String.raw`(?:^|\s)(?:(at|from) ?|@ ?)(${PACKED}|\d{1,2}\.\d{2}(?![\d.]| ?(?:min|mins|minutes?|h\b|hrs?\b|hours?))|${WEAK})`).exec(text);
   if (single) {
     const a = atom(single[2]);
     if (!a) return null;
-    const startMin = guess(a, o);
+    const startMin = guess(a, { ...o, text });
     return { startMin, endMin: null, matched: single[0].trim(), loose: a.fixed === undefined && a.mer === undefined && a.h >= 1 && a.h <= 12 };
   }
   return null;
@@ -336,3 +389,38 @@ const mer = (m: number): string => (Math.floor(m / 60) % 24 < 12 ? 'am' : 'pm');
 export function timeSpan(start: number, end: number): string {
   return mer(start) === mer(end) ? `${hm(start)}-${hm(end)} ${mer(end)}` : `${hm(start)} ${mer(start)}-${hm(end)} ${mer(end)}`;
 }
+
+// ------------------------------------------------------------- bad times
+
+/**
+ * A time that was written like one but cannot be one: "at 25", "6:99pm", "13pm". Null when nothing is
+ * written like a time or every time in it is fine. Lengths ("at 25 minutes") and dates are left alone.
+ */
+export function badClock(text: string): string | null {
+  const re = /(?:^|\s)((?:(?:at|from|@) ?)?)(\d{1,4})(?:([:.])(\d{1,2}))?(?: ?(am|pm))?(?![\d:.\/%]|-\d| ?(?:min|mins|minutes?|h\b|hrs?\b|hours?|st\b|nd\b|rd\b|th\b|days?|weeks?|pages?|x\b|times\b|to \d+ ?(?:min|hours?|hrs?)))/g;
+  for (const m of text.matchAll(re)) {
+    const prefix = m[1] !== '';
+    const colon = m[3] !== undefined;
+    const mer = m[5];
+    // A bare number is only a time after at, from or @, or when it has a colon with am/pm, or am/pm.
+    if (!(prefix || mer || (colon && m[3] === ':'))) continue;
+    const raw = m[0].trim().replace(/^(?:at|from|@) ?/, '');
+    if (atom(raw) === null) return m[0].trim();
+  }
+  return null;
+}
+
+// ------------------------------------------------------- saying a guess back
+
+export const clock12Plain = (m: number): string => `${Math.floor(m / 60) % 12 === 0 ? 12 : Math.floor(m / 60) % 12}:${String(m % 60).padStart(2, '0')} ${m < 720 ? 'am' : 'pm'}`;
+
+/** "7" meant 7 pm or 7 am: said back, so a wrong guess is easy to fix. Only for 7 to 11, where either could be meant. */
+export function guessNote(clock: Clock, text: string): string | undefined {
+  if (!clock.loose || clock.endMin !== null || timeHint(text) !== null) return undefined;
+  const h = Math.floor((clock.startMin % 720) / 60);
+  if (h < 7 || h > 11) return undefined;
+  const typed = clock.matched.replace(/^(?:at|from|@) ?/, '');
+  const pm = clock.startMin >= 720;
+  return `I read ${typed} as ${clock12Plain(clock.startMin)}. Say "${typed}${pm ? 'am' : 'pm'}" if you meant the ${pm ? 'morning' : 'evening'}.`;
+}
+

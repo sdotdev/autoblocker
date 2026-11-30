@@ -36,10 +36,9 @@ describe('several things at once', () => {
     const s = week(T(MON, '09:40'));
     const r = say(s, 'gym at 1:30pm and dentist tomorrow at 5pm', T(MON, '09:40'));
     expect(r.ok).toBe(true);
-    expect(r.lines).toEqual([
-      'Skipped "gym at 1:30pm": Gym cannot go there. You are in History then, from 1:00 pm to 2:00 pm.',
-      'Dentist is set for tomorrow at 5:00 pm. The rest moved around it.',
-    ]);
+    expect(r.lines).toHaveLength(2);
+    expect(r.lines[0]).toMatch(/^Skipped "gym at 1:30pm": Gym cannot go there\. You are in History then, from 1:00 pm to 2:00 pm\. The closest times that work today are /);
+    expect(r.lines[1]).toBe('Dentist is set for tomorrow at 5:00 pm. The rest moved around it.');
     expect(anchor(r.state, 'Gym')).toBeUndefined();
     expect(anchor(r.state, 'Dentist')).toBeDefined();
     // Undo takes back what was done, and nothing else.
@@ -93,7 +92,7 @@ describe('never silently misunderstanding', () => {
   test('plain text still becomes a task, and the reply says so', () => {
     const r = say(week(), 'chocolate');
     expect(r.ok).toBe(true);
-    expect(r.message).toMatch(/^Added "Chocolate" as a task \(I did not recognise it as anything else\)\. First slot: /);
+    expect(r.message).toMatch(/^Added "Chocolate" as a task, because I did not recognise it as anything else\. First slot: .* Undo takes it back\.$/);
     expect(r.state.tasks.some((t) => t.title === 'Chocolate')).toBe(true);
   });
 

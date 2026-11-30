@@ -55,9 +55,9 @@ describe('moving things', () => {
   test('moving something onto a lesson or a school free period is refused', () => {
     const lesson = say(busy(), 'move dentist to tuesday at 10');
     expect(lesson.ok).toBe(false);
-    expect(lesson.message).toBe('Dentist cannot go there. You are in English then, from 9:45 am to 10:45 am.');
+    expect(lesson.message).toMatch(/^Dentist cannot go there\. You are in English then, from 9:45 am to 10:45 am\. The closest times that work /);
     const free = say(busy(), 'move dentist to 12 tomorrow');
-    expect(free.message).toBe('Dentist cannot go there. That is during School, which ends at 3:30 pm. The earliest outside it is 3:50 pm.');
+    expect(free.message).toMatch(/^Dentist cannot go there\. That is during School, which ends at 3:30 pm\. The earliest outside it is 3:50 pm\. The closest times that work tomorrow are 3:50 pm /);
     expect(free.state.anchors).toEqual(busy().anchors);
   });
 
@@ -199,7 +199,7 @@ describe('size and length', () => {
 
   test('a size sentence about nothing known is a new task instead', () => {
     const r = say(busy(), 'revision takes 2 hours');
-    expect(r.state.tasks.map((t) => t.title)).toContain('Revision takes');
+    expect(r.state.tasks.map((t) => t.title)).toContain('Revision');
     expect(r.ok).toBe(true);
   });
 
@@ -224,7 +224,7 @@ describe('days off and early finishes', () => {
     expect(r.state.cancelled).toContain(`maths@${FRI}`);
     expect(named(r.state, 'Maths', FRI)).toBeUndefined();
     expect(named(r.state, 'Maths', THU)).toBeDefined();
-    expect(r.message).toMatch(/^No Maths Friday\./);
+    expect(r.message).toMatch(/^No Maths on Fri 4 Dec\./);
   });
 
   test('"cancel gym on tuesday" and a one-off removed on its day', () => {

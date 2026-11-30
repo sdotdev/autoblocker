@@ -7,7 +7,7 @@
 
 import type { Intent, ParseContext } from './intent.ts';
 import { isContainerName, isSubject, nameOf, strip, typeOf } from './lexicon.ts';
-import { clockIn, daysIn, daysLabel, durationIn } from './when.ts';
+import { clockIn, daysIn, daysLabel, durationIn, guessNote } from './when.ts';
 
 const WEEKDAYS = [1, 2, 3, 4, 5];
 
@@ -77,6 +77,7 @@ export function parseEntry(text: string, ctx: ParseContext): Intent | null {
     if (host && isSubject(title, host.lessons)) days = host.days;
   }
   if (!days) return null;
+  note ??= guessNote(clock, text);
 
   const kind = typeOf(title);
   // A lone weekday is one date, unless it is a lesson or a shift ("work tue 4-9pm"), is in a timetable, or is said to repeat.

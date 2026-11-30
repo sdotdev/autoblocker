@@ -248,6 +248,8 @@ export function plan(day: number, rules: Rules, tasks: Task[], now: number, ctx:
         end: o.end,
         sourceId: a.id,
         locked: true,
+        // A one-off inside School's hours (study in a free period) belongs to it.
+        parentId: container ? undefined : containers.find((x) => o.start >= x.start && o.end <= x.end)?.id,
         container: container || undefined,
         reason:
           o.extra > 0

@@ -19,6 +19,7 @@ import {
   runOver,
   type State,
 } from './engine/state.ts';
+import { lessonOverlap } from './engine/schedule-apply.ts';
 import { load, save } from './engine/store.ts';
 import { parseClock, parseDay } from './engine/time.ts';
 import type { Anchor, AnchorType, Inside, Lesson, Size } from './engine/types.ts';
@@ -135,9 +136,11 @@ const sources: Sources = {
   // "Tell me what changed": one sentence, the day re-planned, one sentence back.
   say: ([now, text], _store, storage) =>
     use(storage, async (db) => {
-      const r = capture(await current(db, now), text, now);
+      const before = await current(db, now);
+      const r = capture(before, text, now);
       // Questions and "show friday" answer without changing anything, so there is nothing to save.
-      if (r.ok && r.canUndo) await save(db, await syncReminders(r.state, now));
+      // "Undo" typed in the bar changes the state too, but leaves nothing further to undo.
+      if (r.ok && (r.canUndo || r.state !== before)) await save(db, await syncReminders(r.state, now));
       // Beyond ok, message and canUndo: `lines` (the message one row per thing, in order) and `shift`
       // (days from today to move the calendar to, only for "show friday" and "go to tomorrow").
       const out: { ok: boolean; message: string; canUndo: boolean; lines: string[]; shift: number | null } = {
@@ -252,6 +255,9 @@ const sources: Sources = {
         return refuse(`It has to be inside ${parent.title}.`);
       }
       if (chosen.some((d) => !parent.days.includes(d))) return refuse(`${parent.title} does not run on all of those days.`);
+      // Two lessons cannot be on at once: say which one is in the way.
+      const clashing = lessonOverlap(parent, lessonId, chosen, parseClock(start), parseClock(end));
+      if (clashing) return refuse(clashing);
       let saved = '';
       const result = await change(db, now, (s) => {
         const own = chosen.length === parent.days.length && parent.days.every((d) => chosen.includes(d)) ? undefined : chosen;

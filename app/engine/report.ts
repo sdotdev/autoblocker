@@ -51,7 +51,7 @@ export function reportLines(items: Item[], state: State): string[] {
     if (summary.has(x)) out.push(summary.get(x)!);
     else if (folded.has(x)) continue;
     else if (x.result?.ok) out.push(x.result.message);
-    else out.push(items.length === 1 ? (x.result?.message ?? '') : `Skipped "${x.said}": ${x.result?.message ?? ''}`);
+    else out.push(items.length === 1 ? (x.result?.message ?? '') : `Skipped "${x.said.length > 40 ? `${x.said.slice(0, 39).trimEnd()}…` : x.said}": ${x.result?.message ?? ''}`);
   }
   return out;
 }
