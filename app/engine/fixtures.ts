@@ -71,6 +71,7 @@ export const task = (id: string, due: number, over: Partial<Task> = {}): Task =>
   due,
   size: 'medium',
   priority: 2,
+  category: 'study',
   estMin: 0,
   actualMin: 0,
   status: 'todo',
@@ -80,3 +81,32 @@ export const task = (id: string, due: number, over: Partial<Task> = {}): Task =>
 export const GUITAR: Goal = { id: 'guitar', title: 'Guitar', targetMin: 150, blockMin: 30, prefer: 'evening' };
 
 export { at };
+
+/** School with lessons inside. The gaps between lessons are free periods. */
+export const lesson = (id: string, title: string, from: string, to: string, days?: number[]) => ({
+  id,
+  title,
+  days,
+  startMin: parseClock(from),
+  endMin: parseClock(to),
+});
+
+export const SCHOOL_DAY: Anchor = {
+  id: 'school',
+  title: 'School',
+  days: WEEKDAYS,
+  startMin: parseClock('08:30'),
+  endMin: parseClock('15:30'),
+  travelBefore: 20,
+  travelAfter: 20,
+  type: 'class',
+  inside: 'study',
+  lessons: [
+    lesson('maths', 'Maths', '08:30', '09:30'),
+    lesson('english', 'English', '09:45', '10:45'),
+    lesson('science', 'Science', '11:00', '12:00'),
+    // 12:00 to 13:00 is lunch, a free period.
+    lesson('history', 'History', '13:00', '14:00'),
+    lesson('art', 'Art', '14:15', '15:15'),
+  ],
+};

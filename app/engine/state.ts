@@ -4,9 +4,10 @@
 
 import { activeDay, planRange } from './plan.ts';
 import { DAY, at, dayOf, weekday } from './time.ts';
-import type { Anchor, Block, DayPlan, Goal, Rules, Size, Task } from './types.ts';
+import type { Anchor, Block, Category, DayPlan, Goal, Rules, Size, Task } from './types.ts';
 
-export const HORIZON_DAYS = 3;
+/** Days planned ahead, enough for a week view and the day after. */
+export const HORIZON_DAYS = 14;
 
 export interface State {
   rules: Rules;
@@ -30,6 +31,8 @@ export interface State {
   /** Tags of the notifications handed to the system, and a signature of what they say. */
   scheduled: string[];
   alertSig: string;
+  /** The state before the last typed change, so "Undo" can put it back. */
+  undo: string;
 }
 
 export function emptyState(rules: Rules): State {
@@ -49,6 +52,7 @@ export function emptyState(rules: Rules): State {
     utcOffset: 0,
     scheduled: [],
     alertSig: '',
+    undo: '',
   };
 }
 
@@ -72,9 +76,14 @@ export function reflow(state: State, now: number, cause = ''): State {
   };
 }
 
-/** The block the person is in right now, if it is one they can run over. */
+const RUNNABLE = ['anchor', 'lesson', 'task', 'goal'];
+
+/**
+ * The block the person is in right now, if it is one they can run over. A block that
+ * holds lessons is never it: inside School the lesson, task or free period is.
+ */
 export function currentBlock(blocks: Block[], now: number): Block | undefined {
-  return blocks.find((b) => b.start <= now && now < b.end && ['anchor', 'task', 'goal'].includes(b.kind));
+  return blocks.find((b) => b.start <= now && now < b.end && RUNNABLE.includes(b.kind) && !b.container);
 }
 
 /** Minutes spent on each goal since Monday, from what was actually done. */
@@ -103,7 +112,7 @@ export function runOver(state: State, now: number, minutes: number): State {
   const slip = Math.max(0, now - cur.end);
   const extensions = { ...state.extensions, [key]: (state.extensions[key] ?? 0) + slip + minutes };
   let locked = state.locked;
-  if (cur.kind !== 'anchor' && !locked.some((b) => b.id === cur.id)) {
+  if (cur.kind !== 'anchor' && cur.kind !== 'lesson' && !locked.some((b) => b.id === cur.id)) {
     // A task or goal in progress is lived, so it stops being movable.
     locked = [...locked, { ...cur, end: cur.end - (state.extensions[key] ?? 0), locked: true }];
   }
@@ -111,9 +120,9 @@ export function runOver(state: State, now: number, minutes: number): State {
 }
 
 /** The movable block that ended in the last half hour, for a late "still on this?". */
-function lastEnded(blocks: Block[], now: number): Block | undefined {
+export function lastEnded(blocks: Block[], now: number): Block | undefined {
   return [...blocks]
-    .filter((b) => ['anchor', 'task', 'goal'].includes(b.kind) && b.end <= now && now - b.end <= 30)
+    .filter((b) => RUNNABLE.includes(b.kind) && !b.container && b.end <= now && now - b.end <= 30)
     .sort((a, b) => b.end - a.end)[0];
 }
 
@@ -121,7 +130,7 @@ function lastEnded(blocks: Block[], now: number): Block | undefined {
 export function finish(state: State, blockId: string, now: number): State {
   const b = state.blocks.find((x) => x.id === blockId);
   if (!b) return reflow(state, now);
-  if (b.kind === 'anchor') {
+  if (b.kind === 'anchor' || b.kind === 'lesson') {
     // The class or shift ended early; the rest of the day opens up.
     const key = dayKey(state, b);
     const extensions = { ...state.extensions, [key]: (state.extensions[key] ?? 0) + Math.min(0, now - b.end) };
@@ -149,7 +158,7 @@ export function finishRunning(state: State, now: number): State {
 /** A class did not happen. */
 export function cancel(state: State, blockId: string, now: number): State {
   const b = state.blocks.find((x) => x.id === blockId);
-  if (!b || b.kind !== 'anchor') return state;
+  if (!b || (b.kind !== 'anchor' && b.kind !== 'lesson')) return state;
   return reflow({ ...state, cancelled: [...state.cancelled, dayKey(state, b)] }, now, `${b.label} was cancelled`);
 }
 
@@ -158,6 +167,11 @@ export interface HomeworkInput {
   subject: string;
   due: number;
   size: Size;
+  /** Study by default; the gym and chores are personal and stay out of school's free periods. */
+  category?: Category;
+  /** A length the person gave, in minutes. Otherwise the size decides. */
+  minutes?: number;
+  priority?: 1 | 2 | 3;
 }
 
 /** The homework check-in: a task with a size and a due day. The planner finds the slot. */
@@ -168,8 +182,9 @@ export function addHomework(state: State, input: HomeworkInput, now: number): St
     subject: input.subject.trim(),
     due: input.due,
     size: input.size,
-    priority: 2,
-    estMin: 0,
+    priority: input.priority ?? 2,
+    category: input.category ?? 'study',
+    estMin: input.minutes ?? 0,
     actualMin: 0,
     status: 'todo',
   };
