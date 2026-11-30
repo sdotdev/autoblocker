@@ -6,6 +6,10 @@
 // window shows the week beside a sidebar, with a detail panel for the block picked.
 // Both end in the same bar: type what changed and the day is planned again.
 // At the largest text size the fixed-height grid becomes a list, which can grow.
+//
+// Type scale: title2 for the date, headline for a name, subheadline for a row, footnote for
+// what a name needs said, caption1 for a time. Space is 4, 8, 12, 16, 24. Radii are 10 (a
+// block), 14 (a card), and round. One accent; colour otherwise means a kind of time.
 use EmptyState from "exact:content"
 use showNotification, requestNotificationPermission, notificationStatus, notificationclick, NotificationAction, NotificationEvent, NotificationStatus from "@exact/notifications"
 
@@ -36,6 +40,8 @@ shape Captured
   ok: bool
   message: string
   canUndo: bool
+  lines: string[]
+  shift: option<number>
 
 shape CalKid
   id: string
@@ -44,8 +50,15 @@ shape CalKid
   hue: number
   label: string
   sub: string
+  short: string
+  long: string
+  when: string
+  kindText: string
+  reason: string
+  part: string
   order: number
   top: number
+  abs: number
   height: number
   left: number
   right: number
@@ -59,6 +72,9 @@ shape CalBox
   id: string
   label: string
   sub: string
+  when: string
+  kindText: string
+  reason: string
   top: number
   height: number
   state: string
@@ -93,15 +109,19 @@ shape Calendar
   scrollTo: number
   days: CalDay[]
   strip: CalDay[]
+  index: CalKid[]
   focus: string
   line: string
   progress: number
   left: string
   nowTone: string
   nowHue: number
+  nowRem: number
   selIndex: number
   nowText: string
   dateText: string
+  dayTitle: string
+  dayText: string
   weekday: string
   currentId: string
   sleeping: bool
@@ -110,6 +130,7 @@ shape Calendar
   tomorrowReady: bool
   tomorrowCount: number
   setup: bool
+  empty: bool
 
 shape Why
   id: string
@@ -161,47 +182,110 @@ fn localMinutes(t: Time, perf: number): number = floor((t.epochAtZero + perf) / 
 fn hueKey(h: number): string = h == 0 ? "a" : h == 1 ? "b" : h == 2 ? "c" : h == 3 ? "d" : h == 4 ? "e" : "f"
 
 // A tile's colour is its kind of time, and a lesson keeps its subject's. What is over goes quiet.
-fn tileFill(tone: string, hue: number, state: string): string = state == "past" and tone != "free" ? "fill.quiet" : tone == "lesson" ? `block.${hueKey(hue)}` : tone == "task" ? "block.task" : tone == "goal" ? "block.goal" : tone == "event" ? "block.event" : tone == "free" ? "fill.free" : "fill.quiet"
-fn edgeOf(tone: string, hue: number, state: string): string = state == "past" ? "line.free" : tone == "lesson" ? `edge.${hueKey(hue)}` : tone == "task" ? "edge.task" : tone == "goal" ? "edge.goal" : "edge.event"
+fn tileFill(tone: string, hue: number, state: string): string = state == "past" and tone != "free" ? "fill.quiet" : tone == "lesson" ? `block.${hueKey(hue)}` : tone == "task" ? "block.task" : tone == "goal" ? "block.goal" : tone == "event" ? "block.event" : tone == "free" ? "transparent" : "fill.quiet"
+fn edgeOf(tone: string, hue: number, state: string): string = state == "past" ? "line.strong" : tone == "lesson" ? `edge.${hueKey(hue)}` : tone == "task" ? "edge.task" : tone == "goal" ? "edge.goal" : "edge.event"
 
-// The Now card takes the colour of what is happening.
-fn nowFill(tone: string, hue: number): string = tone == "lesson" ? `block.${hueKey(hue)}` : tone == "task" ? "block.task" : tone == "goal" ? "block.goal" : tone == "event" ? "block.event" : tone == "sleep" ? "surface.sunk" : "surface.card"
-fn nowEdge(tone: string, hue: number): string = tone == "lesson" ? `edge.${hueKey(hue)}` : tone == "task" ? "edge.task" : tone == "goal" ? "edge.goal" : tone == "event" ? "edge.event" : "brand"
+// The Now card takes the colour of what is happening, at the edge only.
+fn nowEdge(tone: string, hue: number): string = tone == "lesson" ? `edge.${hueKey(hue)}` : tone == "task" ? "edge.task" : tone == "goal" ? "edge.goal" : tone == "event" ? "edge.event" : tone == "sleep" ? "line.strong" : "brand"
 
 // The springs the interface moves on. Critically damped ones settle without a wobble; the bouncy one
 // has a little give, for things that choose a place.
-fn springBouncy(): string = "-exact-spring(250, 30, 1)"
-fn springGentle(): string = "-exact-spring(900, 120, 4)"
-fn springSnappy(): string = "-exact-spring(2500, 200, 4)"
+fn springBouncy(): string = "-exact-spring(300, 30, 1)"
 
 // Motion is dropped for anyone who asked for less of it.
 fn move(still: bool, css: string): string = still ? "none" : css
 
-// A shadow that lifts a card without a hard edge.
-fn lift(): string = "0 1px 2px rgba(20, 18, 12, 0.06), 0 10px 24px -12px rgba(20, 18, 12, 0.28)"
+// Elevation: a card lifts a hair off the page; something that floats lifts further.
+fn lift(): string = "0 1px 2px rgba(20, 18, 12, 0.05)"
+fn float(): string = "0 1px 2px rgba(20, 18, 12, 0.08), 0 12px 28px -10px rgba(20, 18, 12, 0.28)"
 
 keyframes rise
-  from opacity=0 translate="0px 8px"
+  from opacity=0 translate="0px 6px"
+keyframes fadeIn
+  from opacity=0
 keyframes ping
   from opacity=0.5 scale=1
   to opacity=0 scale=2.8
 keyframes toastIn
-  from opacity=0 translate="0px 16px" scale=0.94
+  from opacity=0 translate="0px 12px" scale=0.96
 keyframes toastOut
-  to opacity=0 translate="0px 8px" scale=0.96
+  to opacity=0 translate="0px 6px" scale=0.97
+keyframes panelIn
+  from opacity=0 translate="16px 0px"
+keyframes pulse
+  50% opacity=0.55
+
+// Every pressable has the same four looks: rest, hover, pressed, keyboard focus. Disabled is dimmed.
+style Ghost
+  cursor = "pointer"
+  box-sizing = "border-box"
+  border = "2px solid transparent"
+  background-color = "transparent"
+  :hover
+    background-color = "surface.hover"
+  :active
+    background-color = "surface.press"
+  :focus-visible
+    border-color = "ring"
+  :disabled
+    opacity = 0.4
+
+style Raised
+  cursor = "pointer"
+  box-sizing = "border-box"
+  border = "1px solid line.hair"
+  background-color = "surface.card"
+  :hover
+    background-color = "surface.hover"
+  :active
+    background-color = "surface.press"
+  :focus-visible
+    border-color = "ring"
+  :disabled
+    opacity = 0.4
+
+style Solid
+  cursor = "pointer"
+  box-sizing = "border-box"
+  border = "2px solid transparent"
+  background-color = "brand"
+  :hover
+    background-color = "brand.hover"
+  :active
+    background-color = "brand.hover"
+  :focus-visible
+    border-color = "ring"
+  :disabled
+    opacity = 0.4
+
+// A day in the phone strip: the pill under it already says which is selected.
+style Bare
+  cursor = "pointer"
+  box-sizing = "border-box"
+  border = "2px solid transparent"
+  background-color = "transparent"
+  :focus-visible
+    border-color = "ring"
 
 fn dayName(d: number): string = d == 0 ? "Sunday" : d == 1 ? "Monday" : d == 2 ? "Tuesday" : d == 3 ? "Wednesday" : d == 4 ? "Thursday" : d == 5 ? "Friday" : "Saturday"
 
 fn dayLetter(d: number): string = d == 1 ? "M" : d == 3 ? "W" : d == 5 ? "F" : d == 0 or d == 6 ? "S" : "T"
 
-fn hint(t: number): string = t % 5 == 0 ? "Tell me what changed" : t % 5 == 1 ? "gym at 6, dentist tomorrow 4pm" : t % 5 == 2 ? "didn't finish the essay" : t % 5 == 3 ? "maths ran 20 over" : "history reading by Wednesday"
+// The bar's suggestions take turns, so it teaches what it understands.
+fn hint(t: number): string = t % 5 == 0 ? "Tell me what changed" : t % 5 == 1 ? "gym at 6, dentist tomorrow 4pm" : t % 5 == 2 ? "history reading by Wednesday" : t % 5 == 3 ? "show Friday" : "piano every Tuesday at 5pm"
 
 fn plural(n: number, one: string, many: string): string = n == 1 ? `1 ${one}` : `${n} ${many}`
+
+// What the empty screen offers to say, each with what it does.
+fn exampleSay(i: number): string = i == 0 ? "gym at 6" : i == 1 ? "dentist tomorrow 4pm" : i == 2 ? "history reading by Wednesday" : i == 3 ? "school 8:30 to 3:30 monday to friday" : "piano every Tuesday at 5pm"
+fn exampleWhat(i: number): string = i == 0 ? "Something at a set time today" : i == 1 ? "Something on another day" : i == 2 ? "Homework with a deadline" : i == 3 ? "Your school day, in one line" : "Something that repeats each week"
 
 component App
   state now = 0
   // Days from today for the day shown. A date chip, Back and Next change it.
   state shift = 0
+  // On a wide window: one day, as tall as the screen allows, instead of the week.
+  state solo = false
   resource time = exactTime() as shape Time
   resource viewport = exactViewport() as shape Viewport
   derive localNow = localMinutes(time, now)
@@ -211,13 +295,32 @@ component App
 
   // The bar at the bottom.
   state draft = ""
-  // Which example the bar suggests: they take turns, so the bar teaches what it understands.
   state tip = 0
   state typing = false
   state toast = ""
   state toastUndo = false
+  state toastOk = true
   // The block picked on a wide window, shown in the panel.
   state picked = ""
+  // The block under the pointer or with the keyboard on it, and the one whose preview is open.
+  state hovered = ""
+  state focused = ""
+  state peek = ""
+  // The block a long press or right click opened a quick look for.
+  state aimed = ""
+  // The shortcuts card (the ? key), on a wide window.
+  state help = false
+  // A form's fields are remounted when a refused value must give way to the saved one.
+  state rev = 0
+  // Which timetable item or lesson is waiting for "Delete?" to be confirmed.
+  state dropAnchor = ""
+  state dropLesson = ""
+  // A name that was typed and emptied is an error; one never typed is only a prompt.
+  state hwDirty = false
+  state anDirty = false
+  state leDirty = false
+  // The block a Details button was pressed for, so the message that follows can name it.
+  state ofBlock = ""
 
   // Homework sheet.
   state hwSubject = ""
@@ -252,28 +355,52 @@ component App
   resource anchorList = anchors(localNow) when top(nav).name == "timetable" or top(nav).name == "anchor" or top(nav).name == "lesson" as shape Anchor[] else empty()
 
   mutation changed as shape Reply queue refreshes cal, why
+  mutation freshed as shape Reply queue refreshes cal, why then afterFresh
+  mutation dropped as shape Reply queue refreshes cal, why then afterDrop
+  mutation completed as shape Reply queue refreshes cal, why then afterComplete
   mutation captured as shape Captured queue refreshes cal, why then afterSay
   mutation undone as shape Reply queue refreshes cal, why then afterUndo
   mutation added as shape Reply refreshes cal then afterAdd
-  mutation approved as shape Reply refreshes cal
-  mutation ruleSaved as shape Reply queue refreshes settings, cal
+  mutation approved as shape Reply refreshes cal then afterApprove
+  mutation ruleSaved as shape Reply queue refreshes settings, cal then afterRule
   mutation asked as shape NotificationStatus then afterAsked
   mutation remindersSaved as shape Reply queue refreshes settings, cal
   mutation anchorSaved as shape Reply refreshes anchorList, cal then afterAnchor
-  mutation anchorRemoved as shape Reply queue refreshes anchorList, cal
+  mutation anchorRemoved as shape Reply queue refreshes anchorList, cal then afterAnchorRemoved
   mutation lessonSaved as shape Reply refreshes anchorList, cal then afterLesson
-  mutation lessonRemoved as shape Reply queue refreshes anchorList, cal
+  mutation lessonRemoved as shape Reply queue refreshes anchorList, cal then afterLessonRemoved
 
   derive whyId = match stack(nav).filter(e => e.name == "why").at(-1) { case some(e) => e.params.id, case none => "" }
   derive detailId = wide ? picked : whyId
+  derive detailKid = cal.index.filter(k => k.id == detailId)
+  derive aimedKid = cal.index.filter(k => k.id == aimed)
+  derive shown = solo ? cal.days.filter(d => d.isSelected) : cal.days
+  derive cols = shown.length
+  // A week column is too narrow for a time when the panel sits beside it or the week has seven days.
+  // The sidebar steps aside while the panel is open, so the week keeps its width; on a window too
+  // narrow for even that, a block opens its own day.
   derive addError = match added { case some(r) => r.error, case none => "" }
   derive ruleError = match ruleSaved { case some(r) => r.error, case none => "" }
   derive anchorError = match anchorSaved { case some(r) => r.error, case none => "" }
   derive lessonError = match lessonSaved { case some(r) => r.error, case none => "" }
+  derive sendFailed = failed(captured)
   derive hwHint = hwSubject.trim() == "" and hwTask.trim() == "" ? "Add a subject, or say what it is." : ""
   derive anHint = anTitle.trim() == "" ? "Give it a name." : anDays.length == 0 ? "Pick at least one day." : ""
   derive leHint = leTitle.trim() == "" ? "Give it a name." : leDays.length == 0 ? "Pick at least one day." : ""
+  // A prompt becomes an error once the person has been in the field, or the engine refused what was sent.
+  derive hwNote = hwError != "" ? hwError : hwHint
+  derive anNote = anchorError != "" ? anchorError : anHint
+  derive leNote = lessonError != "" ? lessonError : leHint
+  derive hwBad = hwError != "" or (hwDirty and hwHint != "")
+  derive anBad = anchorError != "" or (anDirty and anHint != "")
+  derive leBad = lessonError != "" or (leDirty and leHint != "")
+  // Whether the block open is one of today's: a sentence about it ("cancel maths") can only mean today's.
+  derive openToday = cal.days.filter(d => d.isToday and (d.flat.filter(k => k.id == detailId).length > 0 or d.containers.filter(x => x.id == detailId).length > 0)).length > 0
+  // The sidebar steps aside while the panel is open, so the week keeps its width.
+  derive sidebar = wide and (picked == "" or viewport.width >= 1500)
+  derive tight = wide and not solo and (picked != "" or cols > 5)
   derive editing = anchorList.filter(a => a.id == anId)
+  derive loading = pending(cal) and cal.days.length == 0
 
   task tick mount
     every(30000, step)
@@ -282,6 +409,9 @@ component App
   // A message under the bar fades by itself, so there is nothing to dismiss.
   task fade when toast != "" key=toast
     after(9000, clearToast)
+  // A preview waits a moment, so crossing the grid does not flash one at every block.
+  task reveal when hovered != "" and wide key=hovered
+    after(240, showPeek)
 
   action step
     now = performanceNow()
@@ -291,6 +421,8 @@ component App
     typing = true
   action focusOut
     typing = false
+  action retry
+    refresh cal
 
   action back
     nav = back(nav)
@@ -302,12 +434,13 @@ component App
     else
       nav = go(nav, url)
 
+  // Next and Previous move a week on a wide window showing one, a day otherwise.
   action prev
     picked = ""
-    shift = shift - (wide ? 7 : 1)
+    shift = shift - (wide and not solo ? 7 : 1)
   action next
     picked = ""
-    shift = shift + (wide ? 7 : 1)
+    shift = shift + (wide and not solo ? 7 : 1)
   action today
     picked = ""
     shift = 0
@@ -315,19 +448,119 @@ component App
     picked = ""
     shift = offset
     haptic("selection")
+  action showWeek
+    solo = false
+  action showDay
+    solo = true
+  action soloDay(offset: number)
+    picked = ""
+    shift = offset
+    solo = true
+
+  // Hover and keyboard focus put a block under inspection.
+  action hoverBlock(id: string, on: bool)
+    if on
+      hovered = id
+    else
+      if hovered == id
+        hovered = ""
+      if peek == id and focused != id
+        peek = ""
+  action aimTile(id: string)
+    aimed = id
+    peek = ""
+  action showPeek
+    if hovered != ""
+      peek = hovered
+  action focusBlock(id: string)
+    focused = id
+    peek = wide ? id : ""
+  action blurBlock(id: string)
+    if focused == id
+      focused = ""
+    if peek == id and hovered != id
+      peek = ""
 
   // A block: the panel beside the week on a wide window, its own screen on a phone.
   action openBlock(id: string)
+    peek = ""
     if wide
       picked = id
+      // Too narrow to keep a week beside the panel: the block's own day opens instead.
+      if not solo and viewport.width < 1100
+        match first(cal.days.filter(d => d.flat.filter(k => k.id == id).length > 0 or d.containers.filter(x => x.id == id).length > 0))
+          case some(d)
+            shift = d.offset
+            solo = true
+          case none
+            now = performanceNow()
     else
       nav = push(nav, path("why", id))
   action closePanel
     picked = ""
+  action closeHelp
+    help = false
+  action toggleHelp
+    help = not help
+
+  // Keys that work anywhere on the day: Escape closes what is open, / or Ctrl-K or Cmd-K goes to the bar,
+  // the arrow keys move the day, T goes to today, D and W pick the day or the week, ? lists them.
+  action shortcut(key: string, e: KeyboardEvent)
+    let onHome = top(nav).name == "home"
+    if key == "Escape"
+      if help
+        help = false
+      else
+        if picked != ""
+          picked = ""
+        else
+          if toast != ""
+            clearToast()
+          else
+            if not onHome
+              nav = back(nav)
+            else
+              if typing
+                blur("composer")
+    if key == "?" and onHome and not typing and wide
+      preventDefault()
+      help = not help
+    if (e.metaKey or e.ctrlKey) and (key == "k" or key == "K")
+      preventDefault()
+      if onHome
+        focus("composer")
+    if key == "/" and onHome and not typing and not e.metaKey and not e.ctrlKey
+      preventDefault()
+      focus("composer")
+    if onHome and not typing and not e.metaKey and not e.ctrlKey and not e.altKey
+      if key == "ArrowLeft"
+        prev()
+      if key == "ArrowRight"
+        next()
+      if key == "t" or key == "T"
+        today()
+      if wide and (key == "d" or key == "D")
+        showDay()
+      if wide and (key == "w" or key == "W")
+        showWeek()
 
   // Tell me what changed. One sentence in, the day planned again, one sentence back.
   action edit(v: string)
     draft = v
+  action fill(text: string)
+    draft = text
+    focus("composer")
+  // From a block's details: start the sentence that moves it, on the day, with the bar ready.
+  action askAbout(label: string)
+    draft = `move ${label} to `
+    if not wide
+      nav = back(nav)
+    focus("composer")
+  // Enter sends, Shift+Enter starts another line (a pasted timetable keeps its lines).
+  action composerKey(key: string, e: KeyboardEvent)
+    if key == "Enter" and not e.shiftKey and not e.isComposing
+      preventDefault()
+      submit()
   action sendText(text: string)
     now = performanceNow()
     send captured = say(localMinutes(time, performanceNow()), text)
@@ -340,40 +573,77 @@ component App
     focus("composer")
   action afterSay
     toast = match captured { case some(c) => c.message, case none => "" }
+    toastOk = match captured { case some(c) => c.ok, case none => true }
     toastUndo = match captured { case some(c) => c.ok and c.canUndo, case none => false }
+    // "show friday" and "go to tomorrow" answer by moving the day.
+    match captured
+      case some(c)
+        match c.shift
+          case some(n)
+            shift = n
+            picked = ""
+          case none
+            now = performanceNow()
+      case none
+        now = performanceNow()
   action undo
     now = performanceNow()
     toastUndo = false
     send undone = undoLast(localMinutes(time, performanceNow()))
   action afterUndo
     toast = "Undone."
+    toastOk = true
   action clearToast
     toast = ""
     toastUndo = false
 
+  // The Now card's tick says it as a sentence, so the answer names what was finished and Undo is there.
   action doneNow
     now = performanceNow()
     haptic("success")
-    send changed = finishRunning(localMinutes(time, performanceNow()))
+    send captured = say(localMinutes(time, performanceNow()), "done")
   action fresh
     now = performanceNow()
-    send changed = freshStart(localMinutes(time, performanceNow()))
+    send freshed = freshStart(localMinutes(time, performanceNow()))
+  action afterFresh
+    toast = "Planned again from now. Nothing is marked late."
+    toastOk = true
+    toastUndo = false
   action approve
     now = performanceNow()
     send approved = approve(localMinutes(time, performanceNow()))
-  action cancelBlock(id: string)
+  action afterApprove
+    toast = "Tomorrow is set."
+    toastOk = true
+    toastUndo = false
+  // Today's blocks are cancelled as a sentence, which can be undone; another day's by id. A block is finished by id,
+  // never by its name, which may hold words the bar would read as something else.
+  action cancelBlock(id: string, label: string)
     now = performanceNow()
-    send changed = cancelBlock(localMinutes(time, performanceNow()), id)
+    ofBlock = label
+    if openToday
+      send captured = say(localMinutes(time, performanceNow()), `cancel ${label}`)
+    else
+      send dropped = cancelBlock(localMinutes(time, performanceNow()), id)
     picked = ""
     if not wide
       nav = back(nav)
-  action finishBlock(id: string)
+  action afterDrop
+    toast = `${ofBlock} is off. The time is yours.`
+    toastOk = true
+    toastUndo = false
+  action finishBlock(id: string, label: string)
     now = performanceNow()
     haptic("success")
-    send changed = finish(localMinutes(time, performanceNow()), id)
+    ofBlock = label
+    send completed = finish(localMinutes(time, performanceNow()), id)
     picked = ""
     if not wide
       nav = back(nav)
+  action afterComplete
+    toast = `${ofBlock} is done.`
+    toastOk = true
+    toastUndo = false
 
   action openSettings
     nav = push(nav, "/settings")
@@ -384,12 +654,15 @@ component App
     hwTask = ""
     hwSize = "medium"
     hwError = ""
+    hwDirty = false
     hwDue = formatDate(time.epochAtZero + performanceNow() + 86400000, time.utcOffset, "iso")
     nav = push(nav, "/homework")
   action editSubject(v: string)
     hwSubject = v
+    hwDirty = true
   action editTask(v: string)
     hwTask = v
+    hwDirty = true
   action editDue(v: string)
     hwDue = v
   action pickSize(v: string)
@@ -401,6 +674,9 @@ component App
   action afterAdd
     hwError = addError
     if addError == "" and top(nav).name == "homework"
+      toast = hwSubject.trim() != "" and hwTask.trim() == "" ? `${hwSubject.trim()} homework added. It goes into your free time.` : `${hwTask.trim() != "" ? hwTask.trim() : "Homework"} added. It goes into your free time.`
+      toastOk = true
+      toastUndo = false
       nav = back(nav)
 
   // Settings save as they change, as the platform's own do.
@@ -444,8 +720,13 @@ component App
         now = performanceNow()
   action setPreview(v: string)
     send ruleSaved = saveRules(localNow, settings.wake, `${settings.sleepHours}`, `${settings.unwindMin}`, `${settings.windDownMin}`, v)
+  // A refused value is said out loud, and the field gives way to what is really saved.
+  action afterRule
+    if ruleError != ""
+      rev = rev + 1
 
   action newAnchor
+    anDirty = false
     anId = ""
     anTitle = ""
     anType = "class"
@@ -459,6 +740,7 @@ component App
   action editAnchor(id: string)
     match first(anchorList.filter(a => a.id == id))
       case some(a)
+        anDirty = false
         anId = a.id
         anTitle = a.title
         anType = a.type
@@ -473,6 +755,7 @@ component App
         anError = ""
   action editTitle(v: string)
     anTitle = v
+    anDirty = true
   action pickType(v: string)
     anType = v
   action pickInside(v: string)
@@ -496,10 +779,24 @@ component App
         anId = match anchorSaved { case some(r) => r.id, case none => "" }
       else
         nav = back(nav)
+  // Deleting a block takes its lessons with it, so it is asked first.
+  action askRemoveAnchor(id: string, title: string)
+    dropAnchor = id
+    ofBlock = title
+  action keepAnchor
+    dropAnchor = ""
   action removeAnchor(id: string)
+    dropAnchor = ""
     send anchorRemoved = removeAnchor(localNow, id)
+  action afterAnchorRemoved
+    toast = `${ofBlock} deleted.`
+    toastOk = true
+    toastUndo = false
+    if top(nav).name == "anchor"
+      nav = back(nav)
 
   action newLesson
+    leDirty = false
     leId = ""
     leTitle = ""
     leDays = anDays
@@ -512,6 +809,7 @@ component App
       case some(a)
         match first(a.lessons.filter(l => l.id == id))
           case some(l)
+            leDirty = false
             leId = l.id
             leTitle = l.title
             leDays = l.dayList
@@ -525,6 +823,7 @@ component App
         leError = ""
   action editLessonTitle(v: string)
     leTitle = v
+    leDirty = true
   action toggleLessonDay(d: number)
     leDays = leDays.includes(d) ? leDays.filter(x => x != d) : leDays.concat([d])
   action editLessonStart(v: string)
@@ -538,118 +837,189 @@ component App
     leError = lessonError
     if lessonError == "" and top(nav).name == "lesson"
       nav = back(nav)
+  action askRemoveLesson(id: string, title: string)
+    dropLesson = id
+    ofBlock = title
+  action keepLesson
+    dropLesson = ""
   action removeLesson(id: string)
+    dropLesson = ""
     send lessonRemoved = removeLesson(localNow, anId, id)
+  action afterLessonRemoved
+    toast = `${ofBlock} deleted.`
+    toastOk = true
+    toastUndo = false
+    if top(nav).name == "lesson"
+      nav = back(nav)
 
   view
-    main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow notificationclick=clicked interactive-widget="resizes-content" testId="app" width="100%" height="100%"
+    // exact-accept forma-unreachable
+    main accent-color="brand" navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow notificationclick=clicked keycapture=shortcut interactive-widget="resizes-content" testId="app" width="100%" height="100%"
       for e in stack(nav) key=e.id
         if e.name == "home"
           column navigationKey=`${e.id}` navigationBar="none" navigationScroll="grid" position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.page"
-            head title="Calendar"
-            row align-items="center" gap=8 padding="1rem 1.25rem 0.5rem" testId="topbar"
-              column flex=1 min-width=0 gap=2
-                text cal.title font="-exact-footnote" font-weight=700 text-transform="uppercase" letter-spacing="0.08em" color="brand" testId="title"
-                text cal.dateText font="-exact-title2" font-weight=800 letter-spacing="-0.02em" white-space="nowrap" overflow="hidden" text-overflow="ellipsis" testId="date-title"
-              if shift != 0
-                Round(symbol="symbol:refresh", label="Back to today", press=today, id="today", flip=false)
-              Round(symbol="symbol:back", label="Previous", press=prev, id="prev", flip=false)
-              Round(symbol="symbol:back", label="Next", press=next, id="next", flip=true)
-              Round(symbol="symbol:settings", label="Settings", press=openSettings, id="open-settings", flip=false)
-            row flex=1 min-height=0
+            head title="Time-Blocker"
+            row align-items="center" gap=4 flex-wrap="wrap" padding=(wide ? "20px 24px 12px" : "16px 12px 8px 20px") testId="topbar"
+              column flex="1 1 9rem" min-width=0 gap=2
+                text (solo and wide ? cal.dayTitle : cal.title) font-size="min(-exact-footnote, 20px)" font-weight=600 color="-exact-secondary-label" testId="title"
+                text (solo and wide ? cal.dayText : cal.dateText) font-size="min(-exact-title2, 34px)" font-weight=700 letter-spacing="-0.01em" white-space="nowrap" overflow="hidden" text-overflow="ellipsis" role="heading" aria-level=1 testId="date-title"
               if wide
-                column width="17rem" flex-shrink=0 padding="1rem 1rem 1.5rem 1.25rem" gap=16 testId="sidebar"
-                  NowCard(cal=cal, done=doneNow, still=still, compact=false)
+                Seg(solo=solo, week=showWeek, day=showDay)
+              if shift != 0
+                button press=today class=Raised padding="0 14px" min-height="36px" border-radius="18px" margin-right="4px" aria-label="Back to today" testId="today"
+                  text "Today" font-size="min(-exact-subheadline, 22px)" font-weight=600
+              button press=prev class=Ghost min-width="40px" min-height="40px" border-radius="20px" display="flex" align-items="center" justify-content="center" aria-label=(wide and not solo ? "Previous week" : "Previous day") aria-keyshortcuts="ArrowLeft" testId="prev"
+                image "symbol:back" aria-hidden=true font-size="min(-exact-body, 24px)"
+              button press=next class=Ghost min-width="40px" min-height="40px" border-radius="20px" display="flex" align-items="center" justify-content="center" aria-label=(wide and not solo ? "Next week" : "Next day") aria-keyshortcuts="ArrowRight" testId="next"
+                image "symbol:back" aria-hidden=true font-size="min(-exact-body, 24px)" transform="rotate(180deg)"
+              if wide
+                button press=toggleHelp class=Ghost min-width="40px" min-height="40px" border-radius="20px" display="flex" align-items="center" justify-content="center" aria-label="Keyboard shortcuts" aria-keyshortcuts="?" testId="open-keys"
+                  text "?" font-size="min(-exact-body, 24px)" font-weight=600
+              button press=openSettings class=Ghost min-width="40px" min-height="40px" border-radius="20px" display="flex" align-items="center" justify-content="center" aria-label="Settings" testId="open-settings"
+                image "symbol:settings" aria-hidden=true font-size="min(-exact-body, 24px)"
+            row flex=1 min-height=0
+              if sidebar
+                column width="16rem" flex-shrink=0 padding="4px 16px 20px 24px" gap=16 overflow="auto" testId="sidebar"
+                  if not cal.empty and not loading
+                    NowCard(cal=cal, done=doneNow, over=sendText, still=still, compact=false)
                   column gap=2
-                    Press(press=openTimetable, label="Timetable", id="open-timetable")
-                      row align-items="center" gap=12 padding="0.75rem 0.875rem" border-radius="1rem" corner-shape="-exact-continuous" background-color="surface.card" box-shadow=lift()
-                        image "symbol:calendar" aria-hidden=true
-                        text "Timetable" font-weight=600 flex=1
-                        image "symbol:forward-chevron" aria-hidden=true
-                    column height="0.5rem"
-                    Press(press=openHomework, label="Add homework", id="add-homework")
-                      row align-items="center" gap=12 padding="0.75rem 0.875rem" border-radius="1rem" corner-shape="-exact-continuous" background-color="surface.card" box-shadow=lift()
-                        image "symbol:add" aria-hidden=true
-                        text "Add homework" font-weight=600 flex=1
-                    column height="0.5rem"
-                    Press(press=fresh, label="Start the rest of today fresh", id="fresh-start")
-                      row align-items="center" gap=12 padding="0.75rem 0.875rem" border-radius="1rem" corner-shape="-exact-continuous" background-color="surface.card" box-shadow=lift()
-                        image "symbol:repeat" aria-hidden=true
-                        text "Start the rest of today fresh" font-weight=600 flex=1
+                    NavRow(press=openTimetable, label="Timetable", symbol="symbol:calendar", id="open-timetable", chevron=true)
+                    NavRow(press=openHomework, label="Add homework", symbol="symbol:add", id="add-homework", chevron=false)
+                    NavRow(press=fresh, label="Start the rest of today fresh", symbol="symbol:repeat", id="fresh-start", chevron=false)
                   if cal.tomorrowReady
-                    column gap=10 padding="1rem" border-radius="1.25rem" corner-shape="-exact-continuous" background-color="brand.soft" testId="tomorrow-card"
-                      text "Tomorrow is ready" font="-exact-headline"
-                      text plural(cal.tomorrowCount, "thing", "things") color="-exact-secondary-label"
+                    column gap=12 padding="16px" border-radius="14px" corner-shape="-exact-continuous" background-color="brand.soft" testId="tomorrow-card"
+                      column gap=2
+                        text (solo and shift == 1 ? "Tomorrow, as planned" : "Tomorrow is ready") font="-exact-headline"
+                        text plural(cal.tomorrowCount, "thing", "things") font="-exact-footnote" color="-exact-secondary-label"
                       row gap=8
-                        button press=pickDay(1) buttonStyle="bordered" testId="look-tomorrow"
-                          text "Look"
-                        button press=approve buttonStyle="filled" testId="approve"
-                          text "Looks good"
+                        if solo and shift == 1
+                          button press=today class=Raised min-height="36px" padding="0 14px" border-radius="18px" aria-label="Back to today" testId="back-today"
+                            text "Today" font="-exact-subheadline" font-weight=600
+                        else
+                          button press=soloDay(1) class=Raised min-height="36px" padding="0 14px" border-radius="18px" testId="look-tomorrow"
+                            text "Look" font="-exact-subheadline" font-weight=600
+                        button press=approve class=Solid min-height="36px" padding="0 14px" border-radius="18px" testId="approve"
+                          text "Looks good" font="-exact-subheadline" font-weight=600 color="ink.on-brand"
                   text "Nothing here is late. What you miss moves on by itself." font="-exact-footnote" color="-exact-secondary-label"
               column flex=1 min-width=0 position="relative" display="flex" flex-direction="column"
-                if not wide
-                  row position="relative" padding="0.25rem 0.75rem 0.5rem" testId="strip"
-                    view position="absolute" top="0.25rem" bottom="0.5rem" left="0.75rem" width="calc((100% - 1.5rem) / 7)" border-radius="1.25rem" corner-shape="-exact-continuous" background-color="brand" z-index=0
-                      translate=`${cal.selIndex * 100}% 0px` transition=move(still, `translate ${springBouncy()}`) box-shadow="0 8px 18px -8px rgba(60, 40, 230, 0.55)"
+                if not wide and roomy
+                  row position="relative" flex-shrink=0 padding="4px 8px 8px" testId="strip"
+                    view position="absolute" top="4px" bottom="8px" left="8px" width="calc((100% - 16px) / 7)" border-radius="14px" corner-shape="-exact-continuous" background-color="brand" z-index=0 aria-hidden=true
+                      translate=`${cal.selIndex * 100}% 0px` transition=move(still, `translate ${springBouncy()}`)
                     for c in cal.strip key=c.day
-                      button press=pickDay(c.offset) appearance="none" position="relative" z-index=1 flex=1 min-width=0 aria-label=`${c.dow} ${c.num}` aria-pressed=c.isSelected testId=`day-${c.offset}`
-                        column align-items="center" gap=2 padding="0.5rem 0 0.4rem"
-                          text c.dow font="-exact-caption2" font-weight=600 text-transform="uppercase" letter-spacing="0.06em"
-                            color=(c.isSelected ? "ink.on-brand" : "-exact-secondary-label") transition=move(still, "color 200ms ease")
-                          text `${c.num}` font="-exact-title3" font-weight=700 font-variant-numeric="tabular-nums" color=(c.isSelected ? "ink.on-brand" : "-exact-label") transition=move(still, "color 200ms ease")
-                          view width=5 height=5 border-radius=3 background-color=(c.isSelected ? "ink.on-brand" : c.busy ? "brand" : "line.hour") transition=move(still, "background-color 200ms ease")
-                if roomy
+                      DayChip(c=c, pick=pickDay(c.offset), still=still)
+                if cal.setup and not cal.empty and roomy
+                  SetupRow(press=openTimetable, label="Add your school or work", id="setup", symbol="symbol:calendar", text="Add your school timetable so homework knows where it can go", wide=wide)
+                if failed(cal) and cal.days.length == 0
                   column flex=1 min-height=0 display="flex" flex-direction="column"
-                    if wide
-                      row padding="0 0.5rem 0.5rem 3.5rem" testId="week-head"
-                        for d in cal.days key=d.day
-                          column flex=1 min-width=0 align-items="center" gap=2
-                            text d.dow font="-exact-caption2" font-weight=600 text-transform="uppercase" letter-spacing="0.06em" color="-exact-secondary-label"
-                            text `${d.num}` width="2rem" height="2rem" line-height="2rem" text-align="center" border-radius="1rem" font-weight=700 font-variant-numeric="tabular-nums"
-                              background-color=(d.isToday ? "brand" : "surface.card") color=(d.isToday ? "ink.on-brand" : "-exact-label")
-                    if not wide and shift == 0
-                      NowCard(cal=cal, done=doneNow, still=still, compact=true)
-                    scroll id="grid" flex=1 min-height=0 scrollTop=(cal.scrollTo * 16) testId="grid"
-                      if cal.tomorrowReady and not wide and shift == 0
-                        row gap=8 align-items="center" margin="0 1rem 0.5rem" padding="0.75rem 1rem" border-radius="1.25rem" corner-shape="-exact-continuous" background-color="brand.soft" testId="tomorrow-card"
-                          text "Tomorrow is ready" font-weight=600 flex=1 min-width=0
-                          button press=pickDay(1) buttonStyle="bordered" testId="look-tomorrow"
-                            text "Look"
-                          button press=approve buttonStyle="filled" testId="approve"
-                            text "Looks good"
-                      if cal.setup
-                        Press(press=openTimetable, label="Add your school or work", id="setup")
-                          row align-items="center" gap=12 margin="0 1rem 0.75rem" padding="1.1rem 1.25rem" border-radius="1.5rem" corner-shape="-exact-continuous" background-color="brand" box-shadow="0 14px 28px -12px rgba(60, 40, 230, 0.6)"
-                            column flex=1 min-width=0 gap=2
-                              text "Start with your school" font="-exact-headline" color="ink.on-brand"
-                              text "Add School or Work, then the lessons inside it." font="-exact-footnote" color="ink.on-brand"
-                            image "symbol:forward-chevron" aria-hidden=true color="ink.on-brand"
-                      row position="relative" height=`${cal.height}rem` margin-bottom="9rem" padding="0 0.75rem 0 0" testId="grid-body"
-                        view position="absolute" left="3.25rem" right="0.75rem" top=0 bottom=0
-                          for h in cal.hours key=h.top
-                            view position="absolute" left=0 right=0 top=`${h.top}rem` height=1 background-color="line.hour"
-                        column width="3.25rem" flex-shrink=0 position="relative"
-                          for h in cal.hours key=h.top
-                            text h.label position="absolute" top=`${h.top - 0.55}rem` right="0.6rem" font="-exact-caption2" font-weight=600 color="-exact-secondary-label" font-variant-numeric="tabular-nums"
+                    EmptyState(symbol="symbol:info", title="Could not load your day", message="Your plan is safe. Try again in a moment.")
+                      button press=retry buttonStyle="filled" testId="retry"
+                        text "Try again"
+                else if cal.empty and not loading
+                  column flex=1 min-height=0 display="flex" flex-direction="column"
+                    Welcome(go=openTimetable, fill=fill, wide=wide, still=still)
+                else if roomy
+                  column flex=1 min-height=0 display="flex" flex-direction="column"
+                    if wide and not cal.empty
+                      row padding="0 12px 8px 60px" gap=4 testId="week-head"
+                        if solo
+                          row flex=1 justify-content="center" gap=4
+                            for c in cal.strip key=c.day
+                              HeadChip(c=c, pick=soloDay(c.offset))
+                        else
                           for d in cal.days key=d.day
-                            if d.nowTop >= 0
-                              text cal.nowText position="absolute" top=`${d.nowTop - 0.7}rem` right="0.25rem" white-space="nowrap" padding="0.15rem 0.4rem" border-radius="0.5rem" font="-exact-caption2" font-weight=700 background-color="line.now" color="ink.on-brand" font-variant-numeric="tabular-nums" z-index=10 testId="now-chip"
-                        for d in cal.days key=d.day
-                          column flex=1 min-width=0 position="relative" testId=`col-${d.offset}`
-                            for x in d.containers key=x.id
-                              view position="absolute" left=0 right=0 top=`${x.top}rem` height=`${x.height}rem` box-sizing="border-box" border-radius="1.25rem" corner-shape="-exact-continuous" background-color="fill.school" border="1px solid line.school" testId=`box-${x.id}`
-                                button press=openBlock(x.id) appearance="none" position="absolute" top=0 left=0 bottom=0 width="1.5rem" aria-label=`${x.label}, ${x.sub}` testId=`block-${x.id}`
-                                  text `${x.label}  ${x.sub}` position="absolute" left="0.3rem" top=`${x.height}rem` width=`${x.height}rem` padding="0.15rem 0.6rem" transform-origin="0 0" transform="rotate(-90deg)" font="-exact-caption2" font-weight=600 letter-spacing="0.04em" text-transform="uppercase" color="-exact-secondary-label" white-space="nowrap" overflow="hidden" text-overflow="ellipsis" text-align="start"
-                                for k, i in x.kids key=k.id
-                                  Tile(b=k, open=openBlock(k.id), n=i, still=still)
-                            for b, i in d.blocks key=b.id
-                              Tile(b=b, open=openBlock(b.id), n=i, still=still)
-                            if d.nowTop >= 0
-                              view position="absolute" left="-0.2rem" right=0 top=`${d.nowTop}rem` height=2 background-color="line.now" z-index=9 testId="now-line-mark"
-                                view position="absolute" left="-0.1rem" top="-0.28rem" width="0.6rem" height="0.6rem" border-radius="0.3rem" background-color="line.now"
-                                view position="absolute" left="-0.1rem" top="-0.28rem" width="0.6rem" height="0.6rem" border-radius="0.3rem" background-color="line.now" animation=move(still, "ping 2.4s ease-out infinite") aria-hidden=true
+                            button press=soloDay(d.offset) class=Ghost flex=1 min-width=0 border-radius="14px" aria-label=`Show ${d.dow} ${d.num} on its own` testId=`head-${d.offset}`
+                              row align-items="center" justify-content="center" gap=8 padding="4px 0"
+                                text d.dow font="-exact-subheadline" font-weight=600 color=(d.isToday ? "brand.text" : "-exact-secondary-label")
+                                text `${d.num}` width="1.75rem" height="28px" line-height="28px" text-align="center" border-radius="14px" font="-exact-subheadline" font-weight=700 font-variant-numeric="tabular-nums"
+                                  background-color=(d.isToday ? "brand" : "transparent") color=(d.isToday ? "ink.on-brand" : "-exact-label")
+                    if not wide and shift == 0 and not cal.empty and not loading
+                      NowCard(cal=cal, done=doneNow, over=sendText, still=still, compact=true)
+                    if cal.tomorrowReady and not wide and (shift == 0 or shift == 1)
+                      row gap=8 align-items="center" flex-wrap="wrap" flex-shrink=0 margin="0 12px 8px" padding="10px 12px 10px 16px" border-radius="14px" corner-shape="-exact-continuous" background-color="brand.soft" testId="tomorrow-card"
+                        text (shift == 1 ? "Tomorrow, as planned" : "Tomorrow is ready") font-size="min(-exact-subheadline, 22px)" font-weight=600 flex="1 1 8rem" min-width=0
+                        if shift == 1
+                          button press=today class=Raised min-height="36px" padding="0 14px" border-radius="18px" aria-label="Back to today" testId="back-today"
+                            text "Today" font-size="min(-exact-subheadline, 22px)" font-weight=600
+                        else
+                          button press=pickDay(1) class=Raised min-height="36px" padding="0 14px" border-radius="18px" testId="look-tomorrow"
+                            text "Look" font-size="min(-exact-subheadline, 22px)" font-weight=600
+                        button press=approve class=Solid min-height="36px" padding="0 14px" border-radius="18px" testId="approve"
+                          text "Looks good" font-size="min(-exact-subheadline, 22px)" font-weight=600 color="ink.on-brand"
+                    // The day opens at its first block each time it is chosen, whatever was scrolled before.
+                    for sk in [shift] key=sk
+                      scroll id="grid" flex=1 min-height=0 scrollTop=(cal.scrollTo * 16) testId="grid"
+                        if loading
+                          column gap=12 padding="16px 16px 0 64px" aria-label="Loading your day" testId="loading"
+                            for i in [0, 1, 2, 3] key=i
+                              view height=`${3 + i % 2 * 2}rem` border-radius="10px" background-color="fill.quiet" animation=move(still, "pulse 1.4s ease-in-out infinite")
+                        else
+                          row position="relative" height=`${cal.height}rem` margin="14px 0 24px 0" padding="0 12px 0 0" testId="grid-body"
+                            row position="absolute" left="52px" right="12px" top=0 bottom=0 aria-hidden=true
+                              for d in shown key=d.day
+                                view flex=1 min-width=0 background-color=(d.isToday and cols > 1 ? "wash.today" : "transparent")
+                            view position="absolute" left="52px" right="12px" top=0 bottom=0 aria-hidden=true
+                              for h in cal.hours key=h.top
+                                view position="absolute" left=0 right=0 top=`${h.top}rem` height=1 background-color="line.hour"
+                            column width="52px" flex-shrink=0 position="relative"
+                              for h in cal.hours key=h.top
+                                if cal.nowRem < 0 or h.top - cal.nowRem > 0.9 or cal.nowRem - h.top > 0.9
+                                  text h.label position="absolute" top=`${h.top - 0.55}rem` right="9.6px" font-size="min(-exact-caption1, 14px)" color="-exact-secondary-label" font-variant-numeric="tabular-nums" white-space="nowrap"
+                              for d in shown key=d.day
+                                if d.nowTop >= 0
+                                  text cal.nowText position="absolute" top=`${d.nowTop - 0.6}rem` right="2px" white-space="nowrap" padding="1px 4px" border-radius="6.4px" font-size="min(-exact-caption1, 14px)" font-weight=700 background-color="chip.now" color="ink.on-brand" font-variant-numeric="tabular-nums" z-index=10 testId="now-chip"
+                            for d, di in shown key=d.day
+                              column flex=1 min-width=0 position="relative" testId=`col-${d.offset}`
+                                view position="absolute" inset="0 3px"
+                                  for x in d.containers key=x.id
+                                    view position="absolute" left=0 right=0 top=`${x.top}rem` height=`${x.height}rem` box-sizing="border-box" border-radius="14px" corner-shape="-exact-continuous" background-color="fill.school" testId=`box-${x.id}`
+                                      button press=openBlock(x.id) contextmenu=aimTile(x.id) contextPopover="tile-menu" hover=hoverBlock(x.id) focus=focusBlock(x.id) blur=blurBlock(x.id) class=Ghost position="absolute" top=0 left=0 bottom=0 width="24px" border-radius="14px" aria-label=`${x.label}, ${x.sub}` testId=`block-${x.id}`
+                                        // Read from the bottom up: the name in full ink, the hours beside it, quieter.
+                                        row position="absolute" left="24px" top=0 width=`${x.height}rem` padding="2px 12px" box-sizing="border-box" transform-origin="0 0" transform="rotate(90deg)" justify-content="center" align-items="baseline" gap=8 overflow="hidden" aria-hidden=true
+                                          text x.label font-size="min(-exact-footnote, 18px)" font-weight=700 color="-exact-label" white-space="nowrap" flex-shrink=0
+                                          if not tight
+                                            text x.when font-size="min(-exact-footnote, 18px)" font-weight=500 color="-exact-secondary-label" white-space="nowrap" overflow="hidden" text-overflow="ellipsis" min-width=0 font-variant-numeric="tabular-nums"
+                                      if x.kids.length == 0
+                                        text "No lessons today" testId="no-lessons" position="absolute" left="40px" right="12px" top="14px" font="-exact-footnote" color="-exact-secondary-label"
+                                      for k, i in x.kids key=k.id
+                                        Tile(b=k, open=openBlock(k.id), aim=aimTile(k.id), hover=hoverBlock(k.id), focusIn=focusBlock(k.id), focusOut=blurBlock(k.id), lit=(wide and (hovered == k.id or focused == k.id)), sel=(wide and picked == k.id), tight=tight, solo=solo, n=i, still=still)
+                                  for b, i in d.blocks key=b.id
+                                    Tile(b=b, open=openBlock(b.id), aim=aimTile(b.id), hover=hoverBlock(b.id), focusIn=focusBlock(b.id), focusOut=blurBlock(b.id), lit=(wide and (hovered == b.id or focused == b.id)), sel=(wide and picked == b.id), tight=tight, solo=solo, n=i, still=still)
+                                  if d.nowTop >= 0
+                                    view position="absolute" left="-3.2px" right=0 top=`${d.nowTop}rem` height=2 background-color="line.now" z-index=9 aria-hidden=true testId="now-line-mark"
+                                      view position="absolute" left="-1.6px" top="-4.48px" width="9.6px" height="9.6px" border-radius="4.8px" background-color="line.now"
+                                      view position="absolute" left="-1.6px" top="-4.48px" width="9.6px" height="9.6px" border-radius="4.8px" background-color="line.now" animation=move(still, "ping 2.4s ease-out infinite")
+                            for d, di in shown key=d.day
+                              for k in d.flat.filter(k => k.id == peek and wide and picked != k.id) key=k.id
+                                Peek(label=k.label, kind=k.kindText, time=k.when, reason=k.reason, part=k.part, top=k.abs, height=k.height, left=(di * 2 < cols ? `calc(52px + (100% - 64px) * ${di + 1} / ${cols} + 4px)` : "auto"), right=(di * 2 >= cols ? `calc(12px + (100% - 64px) * ${cols - di} / ${cols} + 4px)` : "auto"), up=(k.abs > cal.height * 0.55), tone=k.tone, hue=k.hue, still=still)
+                              for x in d.containers.filter(x => x.id == peek and wide and picked != x.id) key=x.id
+                                Peek(label=x.label, kind=x.kindText, time=x.when, reason=x.reason, part="", top=x.top, height=x.height, left=(di * 2 < cols ? `calc(52px + (100% - 64px) * ${di + 1} / ${cols} + 4px)` : "auto"), right=(di * 2 >= cols ? `calc(12px + (100% - 64px) * ${cols - di} / ${cols} + 4px)` : "auto"), up=(x.top > cal.height * 0.55), tone="school", hue=0, still=still)
                 else
                   list id="agenda" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId="agenda"
+                    section
+                      if shift == 0
+                        row
+                          column flex=1 min-width=0 align-items="flex-start"
+                            text cal.focus font="-exact-headline" testId="focus"
+                            text (cal.left != "" ? `${cal.line} · ${cal.left}` : cal.line) font="-exact-footnote" color="-exact-secondary-label" testId="line"
+                          if cal.currentId != ""
+                            button press=doneNow aria-label="Done" testId="done-now"
+                              image "symbol:checkmark"
+                      if cal.tomorrowReady and (shift == 0 or shift == 1)
+                        row testId="tomorrow-card"
+                          text (shift == 1 ? "Tomorrow, as planned" : "Tomorrow is ready") flex=1
+                          if shift == 1
+                            button press=today aria-label="Back to today" testId="back-today"
+                              text "Today"
+                          else
+                            button press=pickDay(1) testId="look-tomorrow"
+                              text "Look"
+                          button press=approve testId="approve"
+                            text "Looks good"
+                      if cal.setup
+                        link href=path("timetable") testId="setup"
+                          text "Add your school timetable" flex=1
+                          image "symbol:forward-chevron"
                     for d in cal.days key=d.day
                       section
                         header
@@ -659,53 +1029,67 @@ component App
                             column flex=1 min-width=0 align-items="flex-start"
                               text b.label
                               text b.sub font="-exact-footnote" color="-exact-secondary-label"
-                column position="absolute" left=0 right=0 bottom=0 padding="0 0.75rem 0.75rem" align-items="center" gap=8 pointer-events="none" testId="dock"
-                  if toast != ""
-                    row gap=10 align-items="center" width="100%" max-width="40rem" box-sizing="border-box" padding="0.5rem 0.5rem 0.5rem 0.75rem" border-radius="1.5rem" corner-shape="-exact-continuous" background-color="dock" box-shadow="0 18px 36px -14px rgba(8, 10, 20, 0.6)" pointer-events="auto"
-                      animation=move(still, "toastIn 360ms cubic-bezier(0.2, 0.9, 0.25, 1) both") -exact-exit-animation=move(still, "toastOut 200ms ease-in both") testId="toast"
-                      view width="1.75rem" height="1.75rem" border-radius="0.875rem" background-color="brand" display="flex" align-items="center" justify-content="center" flex-shrink=0
-                        image "symbol:checkmark" aria-hidden=true color="ink.on-brand"
-                      text toast flex=1 min-width=0 color="ink.on-dock" font="-exact-subheadline" testId="toast-text"
-                      if toastUndo
-                        button press=undo appearance="none" padding="0.4rem 0.9rem" border-radius="1rem" background-color="brand" testId="undo"
-                          text "Undo" font-weight=700 color="ink.on-brand"
-                  if cal.chips.length > 0
-                    row gap=8 flex-wrap="wrap" justify-content="center" pointer-events="auto" testId="chips"
-                      for c, i in cal.chips key=c.label
-                        button press=sendText(c.say) appearance="none" -exact-press-haptic="selection" padding="0.5rem 0.95rem" border-radius="1.25rem" corner-shape="-exact-continuous" background-color="surface.card" box-shadow=lift()
-                          animation=move(still, `rise 320ms ${i * 50}ms both`) testId=`chip-${i}`
-                          text c.label font-weight=600 font="-exact-subheadline"
-                  row align-items="center" gap=8 width="100%" max-width="40rem" box-sizing="border-box" padding="0.375rem 0.375rem 0.375rem 1rem" border-radius="2rem" corner-shape="-exact-continuous" background-color="dock" box-shadow="0 22px 44px -16px rgba(8, 10, 20, 0.65)" pointer-events="auto"
-                    border=(typing ? "1.5px solid brand" : "1.5px solid dock") transition=move(still, "border-color 200ms ease")
-                    image "symbol:sparkles" aria-hidden=true color="ink.on-dock-soft"
+                // The bar sits under the day, not over it, so the grid never scrolls beneath it.
+                column position="relative" padding=(wide ? "8px 24px 20px" : "8px 12px 12px") align-items="center" gap=8 -exact-layout-transition=move(still, "200ms ease") testId="dock"
+                  if toast != "" and top(nav).name == "home"
+                    Toast(text=toast, ok=toastOk, undoable=toastUndo, undo=undo, close=clearToast, still=still)
+                  if sendFailed and not pending(captured)
+                    text "Could not send that. Check the connection and try again." font="-exact-footnote" color="-exact-system-red" testId="send-error"
+                  row align-items="center" gap=8 width="100%" max-width="40rem" box-sizing="border-box" padding="4px 4px 4px 14px" border-radius="24px" corner-shape="-exact-continuous" background-color="surface.card" box-shadow=float()
+                    border=(typing ? "1.5px solid ring" : "1.5px solid float.edge") transition=move(still, "border-color 160ms ease")
+                    image "symbol:sparkles" aria-hidden=true color="-exact-secondary-label"
                     row flex=1 min-width=0 position="relative" align-items="center"
                       if draft == ""
                         for t in [tip] key=t
-                          text hint(t) position="absolute" left="0.25rem" right=0 color="ink.on-dock-soft" font="-exact-body" white-space="nowrap" overflow="hidden" text-overflow="ellipsis" pointer-events="none" aria-hidden=true animation=move(still, "rise 420ms ease both") testId="hint"
-                      input id="composer" value=draft input=edit submit=submit focus=focusIn blur=focusOut aria-label="Tell me what changed"
-                        flex=1 min-width=0 padding="0.7rem 0.25rem" border="none" outline="none" background-color="transparent" color="ink.on-dock" testId="composer"
-                    button press=submit disabled=(draft.trim() == "" or pending(captured)) appearance="none" retainFocus=true aria-label="Send" testId="send"
-                      width="2.75rem" height="2.75rem" border-radius="1.375rem" background-color="brand" display="flex" align-items="center" justify-content="center" flex-shrink=0
-                      scale=(draft.trim() == "" ? 0.86 : 1) opacity=(draft.trim() == "" ? 0.55 : 1) transition=move(still, `scale ${springBouncy()}, opacity 200ms ease`)
+                          text hint(t) position="absolute" left="4px" right=0 color="-exact-secondary-label" font="-exact-subheadline" white-space="nowrap" overflow="hidden" text-overflow="ellipsis" pointer-events="none" aria-hidden=true animation=move(still, "fadeIn 360ms ease both") testId="hint"
+                      // One line that grows to five as lines are added; a pasted list keeps its lines.
+                      textarea id="composer" value=draft rows=1 input=edit key=composerKey focus=focusIn blur=focusOut enterkeyhint="send" aria-label="Tell me what changed" aria-keyshortcuts="/"
+                        flex=1 min-width=0 padding="10px 4px" border="none" outline="none" background-color="transparent" color="-exact-label" font="-exact-body" resize="none" field-sizing="content" max-height="7.5rem" line-height=1.4 testId="composer"
+                    if wide and draft == "" and not typing
+                      text "/" padding="1.6px 7.2px" border-radius="6px" border="1px solid line.strong" font="-exact-caption1" font-weight=600 color="-exact-secondary-label" aria-hidden=true testId="key-hint"
+                    button press=submit disabled=(draft.trim() == "" or pending(captured)) class=Solid retainFocus=true aria-label="Send" testId="send"
+                      min-width="40px" min-height="40px" border-radius="20px" display="flex" align-items="center" justify-content="center" flex-shrink=0
+                      scale=(draft.trim() == "" ? 0.9 : 1) transition=move(still, `scale ${springBouncy()}, opacity 160ms ease`)
                       image "symbol:send" aria-hidden=true color="ink.on-brand"
               if wide and picked != ""
-                column width="21rem" flex-shrink=0 padding="0 1.25rem 1.5rem 0" testId="panel"
-                  column flex=1 min-height=0 border-radius="1.5rem" corner-shape="-exact-continuous" background-color="surface.card" box-shadow=lift() overflow="hidden"
-                    row align-items="center" padding="1rem 1rem 0 1.25rem"
-                      text "Details" role="heading" aria-level=2 flex=1 font-weight=700
-                      button press=closePanel appearance="none" aria-label="Close" padding="0.4rem" testId="panel-close"
-                        image "symbol:close"
+                column width="20rem" flex-shrink=0 padding="0 24px 20px 0" animation=move(still, "panelIn 220ms cubic-bezier(0.2, 0.9, 0.25, 1) both") -exact-exit-animation=move(still, "fadeIn 1ms reverse both") testId="panel"
+                  column flex=1 min-height=0 border-radius="20px" corner-shape="-exact-continuous" background-color="surface.card" border="1px solid line.hair" overflow="hidden"
+                    row align-items="center" padding="12px 12px 0 20px"
+                      text "Details" role="heading" aria-level=2 flex=1 font="-exact-footnote" font-weight=600 color="-exact-secondary-label"
+                      button press=closePanel class=Ghost min-width="36px" min-height="36px" border-radius="18px" display="flex" align-items="center" justify-content="center" aria-label="Close details" aria-keyshortcuts="Escape" testId="panel-close"
+                        image "symbol:close" aria-hidden=true
                     scroll flex=1 min-height=0
                       if why.found
-                        Detail(why=why, finishIt=finishBlock(picked), dropIt=cancelBlock(picked))
+                        for k in detailKid key=k.id
+                          Detail(k=k, why=why, finishIt=finishBlock(detailId, why.label), dropIt=cancelBlock(detailId, why.label), moveIt=askAbout(k.label), running=(picked == cal.currentId), over=sendText)
+                        if detailKid.length == 0
+                          Detail(k=nobody(), why=why, finishIt=finishBlock(detailId, why.label), dropIt=cancelBlock(detailId, why.label), moveIt=askAbout(why.label), running=false, over=sendText)
 
+            if help and wide
+              Shortcuts(close=closeHelp, still=still)
+
+            // A long press (or a right click) on any block: what it is and why, without leaving the day.
+            column id="tile-menu" popover="auto" role="menu" aria-label="Block" margin="4px 0 0 -128px" width="16rem" box-sizing="border-box" padding="8px" gap=4 background-color="surface.card" border="1px solid float.edge" border-radius="14px" box-shadow=float() testId="tile-menu"
+              for k in aimedKid key=k.id
+                column gap=4 padding="8px 10px" testId="quick-look"
+                  text k.kindText font="-exact-caption1" font-weight=600 color="-exact-secondary-label"
+                  text k.label font="-exact-headline" font-weight=700 testId="quick-label"
+                  text k.long font="-exact-footnote" color="-exact-secondary-label" font-variant-numeric="tabular-nums" testId="quick-when"
+                  if k.part != ""
+                    text k.part font="-exact-footnote" color="-exact-secondary-label"
+                  text k.reason font="-exact-footnote" testId="quick-reason"
+                button press=openBlock(k.id) popovertarget="tile-menu" popovertargetaction="hide" class=Ghost min-height="40px" padding="0 10px" border-radius="10px" display="flex" align-items="center" text-align="start" testId="quick-open"
+                  text "Open details" font="-exact-subheadline" font-weight=600
         if e.name == "why"
           column navigationKey=`${e.id}` navigationScroll="why-scroll" position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.page"
             header display="flex" align-items="center" padding="8px 16px"
               text "Details" role="heading" aria-level=2
             if why.found
               scroll id="why-scroll" flex=1 min-height=0
-                Detail(why=why, finishIt=finishBlock(whyId), dropIt=cancelBlock(whyId))
+                for k in detailKid key=k.id
+                  Detail(k=k, why=why, finishIt=finishBlock(detailId, why.label), dropIt=cancelBlock(detailId, why.label), moveIt=askAbout(k.label), running=(whyId == cal.currentId), over=sendText)
+                if detailKid.length == 0
+                  Detail(k=nobody(), why=why, finishIt=finishBlock(detailId, why.label), dropIt=cancelBlock(detailId, why.label), moveIt=askAbout(why.label), running=(whyId == cal.currentId), over=sendText)
             else if not pending(why)
               EmptyState(symbol="symbol:calendar", title="Gone", message="The plan moved on since you opened this.")
                 button press=back buttonStyle="filled" testId="why-back"
@@ -725,8 +1109,9 @@ component App
                   input value=hwSubject input=editSubject placeholder="Subject" aria-label="Subject" autocapitalize="words" autofocus=true flex=1 min-width=0 testId="hw-subject"
                 row
                   input value=hwTask input=editTask submit=saveHomework placeholder="What is it? (optional)" aria-label="What is it" flex=1 min-width=0 testId="hw-task"
-                footer
-                  text (hwError != "" ? hwError : hwHint) testId="hw-hint"
+                if hwNote != ""
+                  row
+                    Note(text=hwNote, bad=hwBad, id="hw-hint")
               section
                 row
                   text "Due"
@@ -745,27 +1130,32 @@ component App
             header display="flex" align-items="center" padding="8px 16px"
               text "Settings" role="heading" aria-level=2
             list id="settings-list" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              if ruleError != ""
+                section
+                  row
+                    Note(text=ruleError, bad=true, id="rule-error")
               section
                 row
-                  text "Wake up"
-                  input type="time" value=settings.wake change=setWake aria-label="Wake up" testId="set-wake"
+                  text "Wake up" flex="1 1 auto" min-width=0
+                  input type="time" value=settings.wake change=setWake aria-label="Wake up" flex="0 1 8.5rem" min-width=0 text-align="end" testId="set-wake"
                 row
-                  text "Sleep"
-                  input type="number" value=`${settings.sleepHours}` change=setSleep min=4 max=12 step=1 aria-label="Hours of sleep" testId="set-sleep"
+                  text "Sleep (hours)" flex="1 1 auto" min-width=0
+                  for r in [rev] key=r
+                    input type="number" value=`${settings.sleepHours}` change=setSleep min=4 max=12 step=1 aria-label="Hours of sleep" flex="0 1 6rem" min-width=0 text-align="end" testId="set-sleep"
                 footer
                   text `Lights out at ${settings.lightsOut}. Sleep is never moved.`
               section
                 row
-                  text "Relax afterwards"
-                  input type="number" value=`${settings.unwindMin}` change=setUnwind min=0 max=120 step=5 aria-label="Minutes to relax" testId="set-unwind"
+                  text "Relax after (min)" flex="1 1 auto" min-width=0
+                  for r in [rev] key=r
+                    input type="number" value=`${settings.unwindMin}` change=setUnwind min=0 max=120 step=5 aria-label="Minutes to relax" flex="0 1 6rem" min-width=0 text-align="end" testId="set-unwind"
                 row
-                  text "Wind down"
-                  input type="number" value=`${settings.windDownMin}` change=setWind min=0 max=120 step=5 aria-label="Minutes to wind down" testId="set-wind"
+                  text "Wind down (min)" flex="1 1 auto" min-width=0
+                  for r in [rev] key=r
+                    input type="number" value=`${settings.windDownMin}` change=setWind min=0 max=120 step=5 aria-label="Minutes to wind down" flex="0 1 6rem" min-width=0 text-align="end" testId="set-wind"
                 row
-                  text "Preview tomorrow at"
-                  input type="time" value=settings.preview change=setPreview aria-label="Preview time" testId="set-preview"
-                footer
-                  text ruleError testId="rule-error"
+                  text "Preview tomorrow at" flex="1 1 auto" min-width=0
+                  input type="time" value=settings.preview change=setPreview aria-label="Preview time" flex="0 1 8.5rem" min-width=0 text-align="end" testId="set-preview"
               section
                 row
                   text "Reminders"
@@ -774,14 +1164,26 @@ component App
                   text (permission.state == "denied" ? "Notifications are off for this app in your system settings." : "A nudge when a block ends, and the night before. One tap each.") testId="reminder-note"
               section
                 button press=openHomework testId="add-homework-settings"
-                  text "Add homework by hand"
+                  text "Add homework by hand" color="brand.text"
                 link href=path("timetable") testId="open-timetable-settings"
-                  text "Timetable" flex=1
-                  image "symbol:forward-chevron"
+                  text "Timetable" flex=1 color="brand.text"
+                  image "symbol:back" aria-hidden=true color="-exact-secondary-label" font-size="min(-exact-subheadline, 20px)" transform="rotate(180deg)"
                 button press=fresh testId="fresh-start-settings"
-                  text "Start the rest of today fresh"
+                  text "Start the rest of today fresh" color="brand.text"
                 footer
                   text "Nothing here is late. What you miss moves on by itself."
+              if wide
+                section
+                  header
+                    text "Keyboard"
+                  for i in [0, 1, 2, 3, 4, 5] key=i
+                    row
+                      text keyName(i)
+                      text keyCap(i) color="-exact-secondary-label"
+            // What was just done is said under the list, so it never covers a row.
+            if toast != "" and top(nav).name == "settings"
+              column flex-shrink=0 padding="8px 12px 16px" align-items="center"
+                Toast(text=toast, ok=toastOk, undoable=toastUndo, undo=undo, close=clearToast, still=still)
 
         if e.name == "timetable"
           column navigationKey=`${e.id}` navigationScroll="timetable-list" position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.page"
@@ -790,28 +1192,34 @@ component App
               button press=newAnchor aria-label="Add" testId="add-anchor"
                 image "symbol:add"
             if anchorList.length == 0 and not pending(anchorList)
-              EmptyState(symbol="symbol:calendar", title="Nothing yet", message="Add School or Work as one block, then the lessons inside it. Everything else is planned around them.")
+              EmptyState(symbol="symbol:calendar", title="Nothing yet", message="Add your school or work, then the lessons inside it. Everything else is planned around them.")
                 button press=newAnchor buttonStyle="filled" testId="empty-add-anchor"
-                  text "Add a block"
+                  text "Add school"
             else
               list id="timetable-list" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
                 section
                   for a in anchorList key=a.id
-                    button press=editAnchor(a.id) delete=removeAnchor(a.id) testId=`anchor-${a.id}`
+                    button press=editAnchor(a.id) delete=askRemoveAnchor(a.id, a.title) testId=`anchor-${a.id}`
                       column flex=1 min-width=0 align-items="flex-start"
                         text a.title
                         text `${a.days}, ${a.time}` font="-exact-footnote" color="-exact-secondary-label"
                         if a.lessons.length > 0
                           text `${plural(a.lessons.length, "lesson", "lessons")}. Free time inside: ${a.insideText}` font="-exact-footnote" color="-exact-secondary-label"
+                    if dropAnchor == a.id
+                      Confirm(text=`Delete ${a.title}${a.lessons.length > 0 ? ` and its ${plural(a.lessons.length, "lesson", "lessons")}` : ""}? It cannot be brought back.`, keep=keepAnchor, drop=removeAnchor(a.id), kept="Keep it")
                   footer
-                    text "Say things at a set time in the bar instead: gym at 6, dentist tomorrow 4pm."
+                    text "Open one to change it or delete it. For one-off things, say them in the bar: gym at 6, dentist tomorrow 4pm."
+            // What was just done is said under the list, so it never covers a row.
+            if toast != "" and top(nav).name == "timetable"
+              column flex-shrink=0 padding="8px 12px 16px" align-items="center"
+                Toast(text=toast, ok=toastOk, undoable=toastUndo, undo=undo, close=clearToast, still=still)
 
         if e.name == "anchor"
           column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="anchor-form" position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.page"
             header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
               button id="back" press=back aria-label="Close" testId="anchor-cancel"
                 image "symbol:close"
-              text (anId == "" ? "New block" : "Edit block") role="heading"
+              text (anId == "" ? "Add school or work" : "Edit school or work") role="heading"
               button press=saveAnchor buttonStyle="bordered-prominent" aria-label="Save" disabled=(anHint != "" or pending(anchorSaved)) testId="anchor-save"
                 image "symbol:checkmark"
             list id="anchor-form" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
@@ -824,14 +1232,15 @@ component App
                     option "Class" value="class"
                     option "Work" value="work"
                     option "Other" value="other"
-                footer
-                  text (anchorError != "" ? anchorError : anHint) testId="an-hint"
+                if anNote != ""
+                  row
+                    Note(text=anNote, bad=anBad, id="an-hint")
               section
                 header
                   text "Days"
-                row gap=6 flex-wrap="wrap" role="group" aria-label="Days"
+                row gap=4 role="group" aria-label="Days"
                   for d in [1, 2, 3, 4, 5, 6, 0] key=d
-                    button aria-pressed=anDays.includes(d) aria-label=dayName(d) buttonStyle=(anDays.includes(d) ? "filled" : "bordered")
+                    button aria-pressed=anDays.includes(d) aria-label=dayName(d) buttonStyle=(anDays.includes(d) ? "filled" : "bordered") flex=1 min-width=0
                       press=toggleDay(d) testId=`day-${d}`
                       text dayLetter(d)
               section
@@ -861,14 +1270,25 @@ component App
                     text "Lessons"
                   for a in editing key=a.id
                     for l in a.lessons key=l.id
-                      button press=editLesson(l.id) delete=removeLesson(l.id) testId=`lesson-${l.id}`
+                      button press=editLesson(l.id) delete=askRemoveLesson(l.id, l.title) testId=`lesson-${l.id}`
                         column flex=1 min-width=0 align-items="flex-start"
                           text l.title
                           text `${l.days}, ${l.time}` font="-exact-footnote" color="-exact-secondary-label"
+                      if dropLesson == l.id
+                        Confirm(text=`Delete ${l.title}?`, keep=keepLesson, drop=removeLesson(l.id), kept="Keep it")
                   button press=newLesson testId="add-lesson"
                     text "Add a lesson"
                   footer
                     text "Mark each lesson. The gaps between them become free periods."
+              if anId != ""
+                section
+                  if dropAnchor == anId
+                    Confirm(text=`Delete ${anTitle} and everything inside it? It cannot be brought back.`, keep=keepAnchor, drop=removeAnchor(anId), kept="Keep it")
+                  else
+                    button press=askRemoveAnchor(anId, anTitle) testId="an-delete"
+                      row align-items="center" gap=8
+                        image "symbol:close" aria-hidden=true color="ink.error"
+                        text `Delete ${anTitle}` color="ink.error"
 
         if e.name == "lesson"
           column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="lesson-form" position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.page"
@@ -882,14 +1302,15 @@ component App
               section
                 row
                   input value=leTitle input=editLessonTitle placeholder="Maths, History, Lunch" aria-label="Name" autocapitalize="words" autofocus=true flex=1 min-width=0 testId="le-title"
-                footer
-                  text (leError != "" ? leError : leHint) testId="le-hint"
+                if leNote != ""
+                  row
+                    Note(text=leNote, bad=leBad, id="le-hint")
               section
                 header
                   text "Days"
-                row gap=6 flex-wrap="wrap" role="group" aria-label="Days"
+                row gap=4 role="group" aria-label="Days"
                   for d in [1, 2, 3, 4, 5, 6, 0].filter(x => anDays.includes(x)) key=d
-                    button aria-pressed=leDays.includes(d) aria-label=dayName(d) buttonStyle=(leDays.includes(d) ? "filled" : "bordered")
+                    button aria-pressed=leDays.includes(d) aria-label=dayName(d) buttonStyle=(leDays.includes(d) ? "filled" : "bordered") flex=1 min-width=0
                       press=toggleLessonDay(d) testId=`lday-${d}`
                       text dayLetter(d)
               section
@@ -901,95 +1322,335 @@ component App
                   input type="time" value=leEnd change=editLessonEnd aria-label="Ends" testId="le-end"
                 footer
                   text "Put lunch in as a lesson if you want it kept free of homework."
+              if leId != ""
+                section
+                  if dropLesson == leId
+                    Confirm(text=`Delete ${leTitle}?`, keep=keepLesson, drop=removeLesson(leId), kept="Keep it")
+                  else
+                    button press=askRemoveLesson(leId, leTitle) testId="le-delete"
+                      row align-items="center" gap=8
+                        image "symbol:close" aria-hidden=true color="ink.error"
+                        text `Delete ${leTitle}` color="ink.error"
 
-// One block's details: why it is where it is, and what can be done about it.
+// A line under a field: a quiet prompt, or an error in its own colour with a mark, said out loud to a screen reader.
+component Note
+  props
+    text: string
+    bad: bool
+    id: string
+  view
+    row align-items="flex-start" gap=6
+      if bad
+        image "symbol:info" aria-hidden=true font-size="min(-exact-footnote, 20px)" color="ink.error"
+      text text flex=1 min-width=0 font="-exact-footnote" font-weight=(bad ? 600 : 400) color=(bad ? "ink.error" : "-exact-secondary-label") role=(bad ? "alert" : "note") testId=id
+
+// "Delete School and its 5 lessons?", asked in the row itself, so nothing goes without a yes.
+component Confirm
+  props
+    text: string
+    keep: action
+    drop: action
+    kept: string
+  view
+    column gap=12 padding="12px 14px" border-radius="12px" corner-shape="-exact-continuous" background-color="fill.error" testId="confirm"
+      row align-items="flex-start" gap=8
+        image "symbol:info" aria-hidden=true color="ink.error"
+        text text flex=1 min-width=0 font="-exact-subheadline" font-weight=600 color="-exact-label" role="alert"
+      row gap=8
+        button press=keep class=Raised flex=1 min-height="40px" border-radius="20px" display="flex" align-items="center" justify-content="center" testId="confirm-keep"
+          text kept font="-exact-subheadline" font-weight=600
+        button press=drop class=Raised flex=1 min-height="40px" border-radius="20px" display="flex" align-items="center" justify-content="center" testId="confirm-delete"
+          text "Delete" font="-exact-subheadline" font-weight=600 color="ink.error"
+
+fn keyName(i: number): string = i == 0 ? "Type in the bar" : i == 1 ? "Previous, next" : i == 2 ? "Today" : i == 3 ? "Day or week" : i == 4 ? "Close details" : "This list"
+fn keyCap(i: number): string = i == 0 ? "/  or  Ctrl K" : i == 1 ? "Left, Right" : i == 2 ? "T" : i == 3 ? "D, W" : i == 4 ? "Esc" : "?"
+
+// The keys, over the day, for as long as the question mark is held open.
+component Shortcuts
+  props
+    close: action
+    still: bool
+  view
+    column position="absolute" inset=0 align-items="center" justify-content="center" background-color="scrim" z-index=60 animation=move(still, "fadeIn 140ms ease both") testId="shortcuts"
+      button press=close class=Bare position="absolute" inset=0 aria-label="Close the list of keys" testId="shortcuts-scrim"
+      column width="22rem" max-width="90%" box-sizing="border-box" padding="20px" gap=12 border-radius="20px" corner-shape="-exact-continuous" background-color="surface.card" border="1px solid float.edge" box-shadow=float() aria-label="Keyboard shortcuts"
+        row align-items="center"
+          text "Keyboard" role="heading" aria-level=2 font="-exact-headline" flex=1
+          button press=close class=Ghost min-width="36px" min-height="36px" border-radius="18px" display="flex" align-items="center" justify-content="center" aria-label="Close" aria-keyshortcuts="Escape" testId="shortcuts-close"
+            image "symbol:close" aria-hidden=true
+        for i in [0, 1, 2, 3, 4, 5] key=i
+          row align-items="center" gap=12 padding="4px 0"
+            text keyName(i) font="-exact-subheadline" flex=1
+            text keyCap(i) font="-exact-footnote" font-weight=600 color="-exact-secondary-label" padding="2px 8px" border-radius="6px" border="1px solid line.strong" font-variant-numeric="tabular-nums"
+
+// A message about what was just done, with Undo when it can be undone. It fades by itself.
+component Toast
+  props
+    text: string
+    ok: bool
+    undoable: bool
+    undo: action
+    close: action
+    still: bool
+  view
+    row gap=8 align-items="center" flex-wrap="wrap" width="100%" max-width="36rem" box-sizing="border-box" padding="6px 6px 6px 14px" border-radius="20px" corner-shape="-exact-continuous" background-color="toast.bg" box-shadow=float() pointer-events="auto"
+      animation=move(still, "toastIn 280ms cubic-bezier(0.2, 0.9, 0.25, 1) both") -exact-exit-animation=move(still, "toastOut 160ms ease-in both") testId="toast" role="status"
+      image (ok ? "symbol:checkmark" : "symbol:info") aria-hidden=true font-size="min(-exact-body, 22px)" color="ink.on-toast"
+      text text flex="1 1 10rem" min-width=0 color="ink.on-toast" font-size="min(-exact-subheadline, 22px)" white-space="pre-line" testId="toast-text"
+      if undoable
+        button press=undo appearance="none" cursor="pointer" padding="6px 12px" border-radius="16px" background-color="brand" testId="undo"
+          text "Undo" font-size="min(-exact-subheadline, 22px)" font-weight=600 color="ink.on-brand"
+      button press=close class=Ghost min-width="32px" min-height="32px" border-radius="16px" display="flex" align-items="center" justify-content="center" aria-label="Dismiss" testId="toast-close"
+        image "symbol:close" aria-hidden=true font-size="min(-exact-body, 22px)" color="ink.on-toast"
+
+// One block's details: what it is, when, why it is there, and what can be done about it.
 component Detail
   props
+    k: CalKid
     why: Why
     finishIt: action
     dropIt: action
+    moveIt: action
+    running: bool
+    over: action
+  // Anything still to come can be moved or cancelled, a task or a goal can be finished, and a
+  // whole block such as School can be cancelled for the day.
+  derive act = why.action != "" ? why.action : k.kind == "anchor" and k.id != "" and k.state != "past" ? "cancel" : ""
   view
-    column gap=12 padding=16
+    column gap=16 padding="8px 20px 20px" testId="detail"
       column gap=4
-        text why.label font="-exact-title2" font-weight=800 letter-spacing="-0.01em" testId="why-label"
-        text why.when color="-exact-secondary-label" testId="why-when"
-      column gap=4 padding=14 border-radius="1rem" corner-shape="-exact-continuous" background-color="surface.sunk"
-        text "Why is this here?" font="-exact-footnote" font-weight=700 text-transform="uppercase" letter-spacing="0.06em" color="-exact-secondary-label"
-        text why.reason testId="why-reason"
-      if why.action == "done"
-        button press=finishIt buttonStyle="filled" testId="why-done"
-          text "Done"
-      if why.action == "cancel"
-        button press=dropIt buttonStyle="bordered" testId="why-cancel"
-          text "This did not happen"
+        row align-items="center" gap=8
+          view width=8 height=8 border-radius=4 background-color=(k.tone == "free" or k.tone == "quiet" ? "line.strong" : edgeOf(k.tone, k.hue, "later")) aria-hidden=true
+          text (k.kindText == "" ? why.kind : k.kindText) font="-exact-footnote" font-weight=600 color="-exact-secondary-label" testId="why-kind"
+        text why.label font="-exact-title2" font-weight=700 letter-spacing="-0.01em" testId="why-label"
+        text why.when font="-exact-subheadline" color="-exact-secondary-label" font-variant-numeric="tabular-nums" testId="why-when"
+        if k.part != ""
+          text k.part font="-exact-footnote" color="-exact-secondary-label" testId="why-part"
+      column gap=4 padding="14px 16px" border-radius="12px" corner-shape="-exact-continuous" background-color="surface.sunk"
+        text "Why it is here" font="-exact-footnote" font-weight=600 color="-exact-secondary-label"
+        text why.reason font="-exact-subheadline" testId="why-reason"
+      column gap=8
+        if why.action == "done"
+          button press=finishIt class=Solid min-height="44px" border-radius="22px" display="flex" align-items="center" justify-content="center" gap=8 testId="why-done"
+            image "symbol:checkmark" aria-hidden=true color="ink.on-brand"
+            text "Done" font="-exact-subheadline" font-weight=600 color="ink.on-brand"
+        if running
+          row gap=8
+            button press=over("running over 15") class=Raised flex=1 min-height="40px" border-radius="20px" display="flex" align-items="center" justify-content="center" testId="why-over-15"
+              text "+15 min" font="-exact-subheadline" font-weight=600
+            button press=over("running over 30") class=Raised flex=1 min-height="40px" border-radius="20px" display="flex" align-items="center" justify-content="center" testId="why-over-30"
+              text "+30 min" font="-exact-subheadline" font-weight=600
+        if act != ""
+          button press=moveIt class=Raised min-height="44px" border-radius="22px" display="flex" align-items="center" justify-content="center" gap=8 testId="why-move"
+            image "symbol:pencil" aria-hidden=true
+            text "Move or change it" font="-exact-subheadline" font-weight=600
+        if act == "cancel"
+          button press=dropIt class=Raised min-height="44px" border-radius="22px" display="flex" align-items="center" justify-content="center" gap=8 testId="why-cancel"
+            image "symbol:close" aria-hidden=true color="ink.error"
+            text "Cancel this" font="-exact-subheadline" font-weight=600 color="ink.error"
 
-// Press feedback: the thing dips and springs back, and the hand feels it. Wraps what is in it.
-component Press
+fn nobody(): CalKid = CalKid(id="", kind="", tone="quiet", hue=0, label="", sub="", short="", long="", when="", kindText="", reason="", part="", order=0, top=0, abs=0, height=0, left=0, right=0, state="later", locked=false, showLabel=false, showTime=false, pressable=false)
+
+// The small card that follows a block under the pointer or the keyboard, before anything is clicked.
+component Peek
+  props
+    label: string
+    kind: string
+    time: string
+    reason: string
+    part: string
+    top: number
+    height: number
+    left: string
+    right: string
+    up: bool
+    tone: string
+    hue: number
+    still: bool
+  view
+    column position="absolute" top=`${up ? top + height : top}rem` translate=(up ? "0px -100%" : "0px 0px") left=left right=right width="15rem" box-sizing="border-box" gap=4 padding="12px 14px" border-radius="14px" corner-shape="-exact-continuous" background-color="surface.card" border="1px solid float.edge" box-shadow=float() z-index=40 pointer-events="none" role="tooltip" animation=move(still, "fadeIn 120ms ease both") testId="peek"
+      row align-items="center" gap=6
+        view width=8 height=8 border-radius=4 background-color=(tone == "school" or tone == "free" or tone == "quiet" ? "line.strong" : edgeOf(tone, hue, "later")) aria-hidden=true
+        text kind font="-exact-caption1" font-weight=600 color="-exact-secondary-label" testId="peek-kind"
+      text label font="-exact-subheadline" font-weight=700 color="-exact-label" testId="peek-label"
+      text time font="-exact-footnote" color="-exact-secondary-label" font-variant-numeric="tabular-nums" testId="peek-when"
+      if part != ""
+        text part font="-exact-footnote" color="-exact-secondary-label" testId="peek-part"
+      if reason != ""
+        text reason font="-exact-footnote" color="-exact-label" testId="peek-reason"
+
+// A row of the sidebar: one icon, one name, quiet until the pointer is on it.
+component NavRow
   props
     press: action
     label: string
-    id: string
-  slot
-  state down = false
-  action pressIn
-    down = true
-    stopPropagation()
-  action pressOut
-    down = false
-  view
-    view role="button" aria-label=label press=press pointerdown=pressIn pointerup=pressOut -exact-press-haptic="selection" testId=id
-      display="flex" flex-direction="column" scale=(down ? 0.96 : 1) transition="scale 180ms cubic-bezier(0.2, 0.8, 0.2, 1)"
-      children
-
-// A round icon button that lifts off the page.
-component Round
-  props
     symbol: string
-    label: string
-    press: action
     id: string
-    flip: bool
+    chevron: bool
   view
-    Press(press=press, label=label, id=id)
-      view width="2.5rem" height="2.5rem" border-radius="1.25rem" background-color="surface.card" box-shadow="0 1px 2px rgba(20, 18, 12, 0.06), 0 8px 18px -10px rgba(20, 18, 12, 0.3)" display="flex" align-items="center" justify-content="center"
-        image symbol aria-hidden=true transform=(flip ? "rotate(180deg)" : "none")
+    button press=press class=Ghost display="flex" align-items="center" gap=12 padding="8px 12px" min-height="40px" border-radius="10px" corner-shape="-exact-continuous" text-align="start" aria-label=label testId=id
+      image symbol aria-hidden=true color="-exact-secondary-label"
+      text label font="-exact-subheadline" font-weight=500 flex=1 text-align="start"
+      if chevron
+        image "symbol:forward-chevron" aria-hidden=true
 
-// What is happening now: its colour, how far through it you are, and a tick to finish it.
+// A slim prompt to add the timetable once the day already has something on it.
+component SetupRow
+  props
+    press: action
+    label: string
+    id: string
+    symbol: string
+    text: string
+    wide: bool
+  view
+    button press=press class=Raised flex-shrink=0 display="flex" align-items="center" gap=12 margin=(wide ? "0 24px 8px 24px" : "0 12px 8px") padding="10px 14px" border-radius="14px" corner-shape="-exact-continuous" text-align="start" aria-label=label testId=id
+      image symbol aria-hidden=true font-size="min(-exact-body, 22px)" color="brand.text"
+      text text font-size="min(-exact-footnote, 20px)" flex=1 min-width=0 text-align="start"
+      image "symbol:forward-chevron" aria-hidden=true
+
+// The first launch: one next step, and what the bar understands, as sentences to try.
+component Welcome
+  props
+    go: action
+    fill: action
+    wide: bool
+    still: bool
+  view
+    scroll flex=1 min-height=0 testId="welcome"
+      column margin="0 auto" width="100%" max-width="30rem" box-sizing="border-box" padding=(wide ? "32px 24px 32px" : "16px 20px 24px") gap=24
+        column gap=8 animation=move(still, "rise 320ms ease both")
+          text "Plan your week around school" font="-exact-title2" font-weight=700 letter-spacing="-0.01em" testId="welcome-title"
+          text "Add your timetable once. Homework and everything else is fitted into the free time between lessons." font="-exact-subheadline" color="-exact-secondary-label" testId="welcome-text"
+          row margin-top="8px"
+            button press=go class=Solid min-height="44px" padding="0 20px" border-radius="22px" display="flex" align-items="center" gap=8 testId="setup"
+              text "Add your timetable" font="-exact-subheadline" font-weight=600 color="ink.on-brand"
+              image "symbol:forward-chevron" aria-hidden=true color="ink.on-brand"
+        column gap=8 animation=move(still, "rise 320ms 80ms both")
+          text "Or tell the bar what is happening" font="-exact-footnote" font-weight=600 color="-exact-secondary-label"
+          for i in [0, 1, 2, 3, 4] key=i
+            button press=fill(exampleSay(i)) class=Raised display="flex" align-items="center" gap=12 padding="10px 14px" border-radius="14px" corner-shape="-exact-continuous" text-align="start" aria-label=`Try: ${exampleSay(i)}` testId=`example-${i}`
+              column flex=1 min-width=0 gap=1 align-items="flex-start"
+                text exampleSay(i) font="-exact-subheadline" font-weight=600 text-align="start"
+                text exampleWhat(i) font="-exact-footnote" color="-exact-secondary-label" text-align="start"
+              image "symbol:forward-chevron" aria-hidden=true
+
+// Week or one day, on a wide window.
+component Seg
+  props
+    solo: bool
+    week: action
+    day: action
+  view
+    row padding=2 gap=2 border-radius="12px" background-color="surface.sunk" margin-right="8px" role="group" aria-label="View"
+      if solo
+        button press=week class=Ghost min-height="32px" padding="0 14px" border-radius="10px" aria-pressed=false testId="view-week"
+          text "Week" font="-exact-footnote" font-weight=600
+        button press=day class=Raised min-height="32px" padding="0 14px" border-radius="10px" aria-pressed=true testId="view-day"
+          text "Day" font="-exact-footnote" font-weight=600
+      else
+        button press=week class=Raised min-height="32px" padding="0 14px" border-radius="10px" aria-pressed=true testId="view-week"
+          text "Week" font="-exact-footnote" font-weight=600
+        button press=day class=Ghost min-height="32px" padding="0 14px" border-radius="10px" aria-pressed=false testId="view-day"
+          text "Day" font="-exact-footnote" font-weight=600
+
+// A date in the phone's strip. The pill that springs under the selected one is drawn by the strip.
+component DayChip
+  props
+    c: CalDay
+    pick: action
+    still: bool
+  view
+    if c.isSelected
+      button press=pick class=Bare border-radius="14px" position="relative" z-index=1 flex=1 min-width=0 aria-label=`${c.dow} ${c.num}` aria-pressed=true testId=`day-${c.offset}`
+        DayFace(c=c, still=still)
+    else
+      button press=pick class=Ghost border-radius="14px" position="relative" z-index=1 flex=1 min-width=0 aria-label=`${c.dow} ${c.num}` aria-pressed=false testId=`day-${c.offset}`
+        DayFace(c=c, still=still)
+
+component DayFace
+  props
+    c: CalDay
+    still: bool
+  view
+    column align-items="center" gap=2 padding="6px 0 4.8px"
+      text c.dow font-size="min(-exact-caption1, 20px)" font-weight=600 color=(c.isSelected ? "ink.on-brand" : "-exact-secondary-label") transition=move(still, "color 200ms ease")
+      text `${c.num}` font-size="min(-exact-title3, 26px)" font-weight=700 font-variant-numeric="tabular-nums" color=(c.isSelected ? "ink.on-brand" : "-exact-label") transition=move(still, "color 200ms ease")
+      view width=4 height=4 border-radius=2 background-color=(c.isSelected ? "ink.on-brand" : c.busy ? "brand" : "transparent") transition=move(still, "background-color 200ms ease") aria-hidden=true
+
+// A date in the wide window's one-day view.
+component HeadChip
+  props
+    c: CalDay
+    pick: action
+  view
+    if c.isSelected
+      button press=pick class=Solid min-height="52px" min-width="52px" border-radius="14px" aria-label=`${c.dow} ${c.num}` aria-pressed=true testId=`head-${c.offset}`
+        column align-items="center" gap=1
+          text c.dow font="-exact-caption1" font-weight=600 color="ink.on-brand"
+          text `${c.num}` font="-exact-headline" font-weight=700 font-variant-numeric="tabular-nums" color="ink.on-brand"
+    else
+      button press=pick class=Ghost min-height="52px" min-width="52px" border-radius="14px" aria-label=`${c.dow} ${c.num}` aria-pressed=false testId=`head-${c.offset}`
+        column align-items="center" gap=1
+          text c.dow font="-exact-caption1" font-weight=600 color="-exact-secondary-label"
+          text `${c.num}` font="-exact-headline" font-weight=700 font-variant-numeric="tabular-nums" color="-exact-label"
+
+// What is happening now: its colour at the edge, how far through it you are, and the three things to do about it.
 component NowCard
   props
     cal: Calendar
     done: action
+    over: action
     still: bool
     compact: bool
   view
-    column position="relative" margin=(compact ? "0 1rem 0.5rem" : "0.25rem 0 0.75rem") padding=(compact ? "0.6rem 0.75rem 0.7rem 1.1rem" : "1rem 1.1rem 1.1rem 1.4rem") gap=(compact ? 6 : 12) border-radius="1.5rem" corner-shape="-exact-continuous" overflow="hidden"
-      background-color=nowFill(cal.nowTone, cal.nowHue) box-shadow=lift() testId="now-card"
-      view position="absolute" left=0 top=0 bottom=0 width="0.4rem" background-color=nowEdge(cal.nowTone, cal.nowHue)
-      row align-items="center" gap=12
+    column position="relative" flex-shrink=0 margin=(compact ? "0 12px 8px" : "0") padding=(compact ? "10px 10px 12px 18px" : "16px 16px 16px 22px") gap=(compact ? 8 : 12) border-radius="16px" corner-shape="-exact-continuous" overflow="hidden"
+      background-color="surface.card" border="1px solid line.hair" testId="now-card"
+      view position="absolute" left=0 top=0 bottom=0 width="4px" background-color=nowEdge(cal.nowTone, cal.nowHue) aria-hidden=true
+      row align-items="center" gap=8
         column flex=1 min-width=0 gap=2
           if not compact
-            text (cal.sleeping ? "Asleep" : "Now") font="-exact-caption1" font-weight=700 text-transform="uppercase" letter-spacing="0.08em" color="-exact-secondary-label"
-          text cal.focus font=(compact ? "-exact-headline" : "-exact-title2") font-weight=800 letter-spacing="-0.01em" white-space="nowrap" overflow="hidden" text-overflow="ellipsis" testId="focus"
-          text (compact and cal.left != "" ? `${cal.line} · ${cal.left}` : cal.line) font=(compact ? "-exact-footnote" : "-exact-body") color="-exact-secondary-label" white-space="nowrap" overflow="hidden" text-overflow="ellipsis" testId="line"
+            text (cal.sleeping ? "Asleep" : "Now") font="-exact-caption1" font-weight=600 color="-exact-secondary-label"
+          text cal.focus font-size=(compact ? "min(-exact-headline, 28px)" : "min(-exact-title3, 34px)") font-weight=700 letter-spacing="-0.01em" white-space="nowrap" overflow="hidden" text-overflow="ellipsis" testId="focus"
+          text (compact and cal.left != "" ? `${cal.line} · ${cal.left}` : cal.line) font-size="min(-exact-footnote, 20px)" color="-exact-secondary-label" white-space="nowrap" overflow="hidden" text-overflow="ellipsis" testId="line"
         if cal.currentId != ""
-          Press(press=done, label="Done", id="done-now")
-            view width=(compact ? "2.25rem" : "2.75rem") height=(compact ? "2.25rem" : "2.75rem") border-radius="1.375rem" background-color=nowEdge(cal.nowTone, cal.nowHue) display="flex" align-items="center" justify-content="center"
-              image "symbol:checkmark" aria-hidden=true color="ink.on-brand"
+          button press=done class=Solid min-width=(compact ? "36px" : "40px") min-height=(compact ? "36px" : "40px") border-radius="20px" display="flex" align-items="center" justify-content="center" flex-shrink=0 aria-label="Done" testId="done-now"
+            image "symbol:checkmark" aria-hidden=true font-size="min(-exact-body, 22px)" color="ink.on-brand"
       if cal.left != ""
-        column gap=6
-          view height="0.4rem" border-radius="0.2rem" background-color="line.hour" overflow="hidden" aria-hidden=true
-            view height="100%" border-radius="0.2rem" background-color=nowEdge(cal.nowTone, cal.nowHue) width=`${cal.progress * 100}%` transition=move(still, `width ${springGentle()}`)
-          if not compact
-            text cal.left font="-exact-footnote" font-weight=600 color="-exact-secondary-label" font-variant-numeric="tabular-nums" testId="left"
+        row align-items="center" gap=8
+          column flex=1 min-width=0 gap=6
+            view height="4px" border-radius="2px" background-color="line.hour" overflow="hidden" aria-hidden=true
+              view height="100%" border-radius="2px" background-color=nowEdge(cal.nowTone, cal.nowHue) width=`${cal.progress * 100}%`
+            if not compact
+              text cal.left font="-exact-footnote" font-weight=600 color="-exact-secondary-label" font-variant-numeric="tabular-nums" testId="left"
+          if compact and cal.chips.length > 0
+            for c, i in cal.chips key=c.label
+              if c.say != "done"
+                button press=over(c.say) class=Raised min-height="28px" padding="0 10px" border-radius="14px" aria-label=c.label testId=`chip-${i}`
+                  text c.label font-size="min(-exact-caption1, 20px)" font-weight=600 font-variant-numeric="tabular-nums"
+      if not compact and cal.chips.length > 0
+        row gap=8
+          for c, i in cal.chips key=c.label
+            if c.say != "done"
+              button press=over(c.say) class=Raised min-height="32px" padding="0 12px" border-radius="16px" aria-label=c.label testId=`chip-${i}`
+                text c.label font="-exact-footnote" font-weight=600 font-variant-numeric="tabular-nums"
       if cal.note != "" and not compact
         text cal.note font="-exact-footnote" color="-exact-secondary-label" testId="note"
 
-// One block in the grid. A lesson keeps its subject's colour and a stripe down its edge; what is over goes
-// quiet; a free period is only an outline. It rises into place, a little after the one before.
+// One block in the grid. A lesson keeps its subject's colour in its fill and its edge; what is over goes
+// quiet; a free period is the page showing through. It fades up into place.
 component Tile
   props
     b: CalKid
     open: action
+    aim: action
+    hover: action
+    focusIn: action
+    focusOut: action
+    lit: bool
+    sel: bool
+    tight: bool
+    solo: bool
     n: number
     still: bool
   state down = false
@@ -999,21 +1660,20 @@ component Tile
     down = false
   view
     if b.pressable
-      button press=open appearance="none" -exact-press-haptic="selection" pointerdown=pressIn pointerup=pressOut position="absolute" top=`${b.top}rem` left=`${b.left}rem` right=`${b.right}rem` height=`${b.height}rem` box-sizing="border-box"
-        aria-label=`${b.label}, ${b.sub}` testId=`block-${b.id}`
-        view position="absolute" inset="1px 0" box-sizing="border-box" border-radius="0.9rem" corner-shape="-exact-continuous" overflow="hidden" background-color=tileFill(b.tone, b.hue, b.state)
-          border-width=(b.tone == "free" or b.state == "now" ? 1.5 : 0) border-style=(b.tone == "free" ? "dashed" : "solid") border-color=(b.state == "now" and b.tone != "free" ? edgeOf(b.tone, b.hue, b.state) : "line.free")
-          box-shadow=(b.tone == "free" or b.state == "past" ? "none" : "0 1px 1px rgba(20, 18, 12, 0.05), 0 6px 14px -8px rgba(20, 18, 12, 0.35)")
-          scale=(down ? 0.98 : 1) transition=move(still, "scale 160ms ease") animation=move(still, `rise 380ms ${min(n, 12) * 35}ms both`)
+      button press=open contextmenu=aim contextPopover="tile-menu" hover=hover focus=focusIn blur=focusOut pointerdown=pressIn pointerup=pressOut appearance="none" cursor="pointer" -exact-press-haptic="selection" position="absolute" top=`${b.top}rem` left=`${b.left}rem` right=`${b.right}rem` height=`${b.height}rem` box-sizing="border-box"
+        aria-label=`${b.label}, ${b.sub}` aria-pressed=sel testId=`block-${b.id}`
+        view position="absolute" inset="1px 0" box-sizing="border-box" border-radius="10px" corner-shape="-exact-continuous" overflow="hidden" background-color=(lit or sel ? (b.tone == "free" ? "surface.hover" : tileFill(b.tone, b.hue, b.state)) : tileFill(b.tone, b.hue, b.state))
+          border-style="solid" border-width=(sel ? 2 : lit ? 1.5 : b.state == "now" and b.tone != "free" ? 1.5 : 0) border-color=(sel or lit ? "ring" : edgeOf(b.tone, b.hue, b.state))
+          scale=(down ? 0.985 : 1) transition=move(still, "scale 120ms ease, background-color 120ms ease, border-color 120ms ease") animation=move(still, `rise 260ms ${min(n, 10) * 24}ms both`)
           if b.tone != "free"
-            view position="absolute" left=0 top=0 bottom=0 width="0.3rem" background-color=edgeOf(b.tone, b.hue, b.state)
-          column padding="0.2rem 0.6rem 0.2rem 0.95rem" display="flex" align-items="flex-start" justify-content="center" height="100%" box-sizing="border-box"
+            view position="absolute" left=0 top=0 bottom=0 width="3px" background-color=edgeOf(b.tone, b.hue, b.state) aria-hidden=true
+          column padding="2px 8px 2px 12px" display="flex" align-items="flex-start" justify-content="center" height="100%" box-sizing="border-box"
             if b.showLabel
-              text b.label font=(b.showTime ? "-exact-subheadline" : "-exact-caption1") font-weight=(b.tone == "free" ? 500 : 700) color=(b.tone == "free" ? "-exact-secondary-label" : "-exact-label") white-space="nowrap" text-overflow="ellipsis" overflow="hidden" max-width="100%"
-            if b.showTime
-              text b.sub font="-exact-caption1" color="-exact-secondary-label" white-space="nowrap" text-overflow="ellipsis" overflow="hidden" max-width="100%" font-variant-numeric="tabular-nums"
+              text b.label font=(b.showTime ? "-exact-subheadline" : "-exact-footnote") font-weight=(b.tone == "free" ? 500 : 600) color=(b.tone == "free" or b.state == "past" ? "-exact-secondary-label" : "-exact-label") white-space="nowrap" text-overflow="ellipsis" overflow="hidden" max-width="100%"
+            if b.showTime and not (tight and b.tone == "free")
+              text (solo ? b.long : tight ? b.short : b.sub) font="-exact-caption1" color="-exact-secondary-label" white-space="nowrap" text-overflow="ellipsis" overflow="hidden" max-width="100%" font-variant-numeric="tabular-nums"
     else
       view position="absolute" top=`${b.top}rem` left=`${b.left}rem` right=`${b.right}rem` height=`${b.height}rem` box-sizing="border-box" padding="1px 0"
-        view height="100%" box-sizing="border-box" background-color="fill.quiet" border-radius="0.5rem" overflow="hidden" padding="0 0.7rem" display="flex" align-items="center" testId=`strip-${b.id}`
+        view height="100%" box-sizing="border-box" background-color="fill.quiet" border-radius="6px" overflow="hidden" padding="0 10px" display="flex" align-items="center" testId=`strip-${b.id}`
           if b.showLabel
-            text b.label font="-exact-caption2" font-weight=600 color="-exact-secondary-label" white-space="nowrap" text-overflow="ellipsis" overflow="hidden"
+            text b.label font="-exact-caption1" color="-exact-secondary-label" white-space="nowrap" text-overflow="ellipsis" overflow="hidden"

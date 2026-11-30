@@ -1,46 +1,67 @@
 forma timeblocker
 
+// One accent, one neutral ground, and a quiet colour for each kind of time.
+// Text colours are the platform's (-exact-label and friends); everything else is named here.
 theme
-  // The page and what sits on it: warm paper by day, deep ink by night.
-  surface.page = light-dark(#f6f3ed, #0c0d11)
-  surface.card = light-dark(#ffffff, #171920)
-  surface.sunk = light-dark(#ece8de, #12141a)
+  // The page, and what sits on it: warm paper by day, deep ink by night.
+  surface.page = light-dark(#f7f6f2, #0e0f13)
+  surface.card = light-dark(#ffffff, #181a21)
+  surface.sunk = light-dark(#efede6, #13151b)
+  surface.hover = light-dark(#ecebe4, #242730)
+  surface.press = light-dark(#e2e0d7, #2d313c)
 
-  // School and the hours behind everything.
-  fill.school = light-dark(#efebe2, #14161c)
-  line.school = light-dark(#d8d2c4, #2a2e3b)
-  line.hour = light-dark(#e6e1d5, #1f222a)
-  line.free = light-dark(#b9b2a0, #3d4352)
-  fill.free = light-dark(#faf8f3, #0f1116)
-  fill.quiet = light-dark(#ebe7dd, #1a1c23)
-  line.now = light-dark(#e0334d, #ff5568)
+  // Hairlines: three strengths, none of them loud.
+  line.hour = light-dark(#ebe8df, #1d2027)
+  line.hair = light-dark(#e3e0d6, #272a33)
+  line.strong = light-dark(#cdc8ba, #3b4050)
 
-  // Six subject colours, a soft fill each and a vivid edge.
-  block.a = light-dark(#dfe5ff, #28305c)
-  edge.a = light-dark(#5a6cf5, #8b9bff)
-  block.b = light-dark(#d3f1ee, #17403f)
-  edge.b = light-dark(#14a39a, #4fd1c5)
-  block.c = light-dark(#fde9c8, #4a3516)
-  edge.c = light-dark(#e59a14, #f6b94a)
-  block.d = light-dark(#fbdde4, #4d2230)
-  edge.d = light-dark(#e5486d, #ff7a98)
-  block.e = light-dark(#eadcfb, #38274f)
-  edge.e = light-dark(#9b5de5, #b98cf5)
-  block.f = light-dark(#d6ecfb, #1b3a52)
-  edge.f = light-dark(#2f8fd8, #68b8f0)
+  // School is a field of its own; a free period inside it is the page showing through.
+  fill.school = light-dark(#eeece4, #14161c)
+  fill.free = light-dark(#f7f6f2, #0e0f13)
+  fill.quiet = light-dark(#e9e6dc, #1a1c23)
+  wash.today = light-dark(#f1f0fb, #15162a)
+
+  // The one signal colour: where now is.
+  line.now = light-dark(#e5484d, #ff6369)
+  chip.now = light-dark(#c4262f, #d63a43)
+
+  // Six subject colours: a pale fill and a stronger edge each.
+  block.a = light-dark(#e6e9fb, #232944)
+  edge.a = light-dark(#6674e0, #8f9cff)
+  block.b = light-dark(#dff2ef, #14312f)
+  edge.b = light-dark(#22978d, #4fd1c5)
+  block.c = light-dark(#faeed8, #3a2d17)
+  edge.c = light-dark(#d98f12, #f2b441)
+  block.d = light-dark(#f9e4e9, #3d2029)
+  edge.d = light-dark(#d9506f, #ff7e9b)
+  block.e = light-dark(#eee4fa, #2d2340)
+  edge.e = light-dark(#9560dc, #b98cf5)
+  block.f = light-dark(#e1eef9, #172c3e)
+  edge.f = light-dark(#3a8bd0, #68b8f0)
 
   // Things that are not lessons.
-  block.task = light-dark(#d8f1dc, #1d3d28)
-  edge.task = light-dark(#2fa44f, #5fd27c)
-  block.goal = light-dark(#f6edc4, #3d3719)
-  edge.goal = light-dark(#c9a400, #e6cf45)
-  block.event = light-dark(#f9d9f0, #4a2142)
-  edge.event = light-dark(#d63fa7, #f27fcf)
+  block.task = light-dark(#dff2e2, #183222)
+  edge.task = light-dark(#2e9e4d, #5fd27c)
+  block.goal = light-dark(#f5efcd, #35301a)
+  edge.goal = light-dark(#bf9b00, #e3cb45)
+  block.event = light-dark(#f8e2f1, #3a1f36)
+  edge.event = light-dark(#c9399c, #f27fcf)
 
-  // The brand, and the bar that floats over the day.
-  brand = light-dark(#5b4bff, #8a7dff)
-  brand.soft = light-dark(#e6e3ff, #25214f)
-  dock = light-dark(#17181d, #272b37)
+  // The accent: choices, today, the send button, the focus ring.
+  brand = light-dark(#5848f0, #6b5bff)
+  brand.hover = light-dark(#4a3ae0, #7d6fff)
+  brand.text = light-dark(#4536d8, #aaa2ff)
+  brand.soft = light-dark(#e9e7ff, #24214d)
+  ring = light-dark(#5848f0, #a79eff)
+
+  // Something went wrong or cannot be undone: a deep red ink, and a faint wash behind a question.
+  ink.error = light-dark(#b3261e, #ff9a92)
+  fill.error = light-dark(#fbeceb, #2f1a1c)
+
+  // Floating things: the bar, the preview, the message.
+  float.edge = light-dark(#dcd8cc, #2f3340)
+  // What dims the day behind a card.
+  scrim = light-dark(#14120c66, #000000a6)
+  toast.bg = light-dark(#1d1c24, #f1f0f6)
   ink.on-brand = #ffffff  scheme=fixed
-  ink.on-dock = #f4f5f8  scheme=fixed
-  ink.on-dock-soft = #a9afc0  scheme=fixed
+  ink.on-toast = light-dark(#f6f6f9, #17171d)

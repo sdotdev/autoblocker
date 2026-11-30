@@ -82,8 +82,11 @@ const RUNNABLE = ['anchor', 'lesson', 'task', 'goal'];
  * The block the person is in right now, if it is one they can run over. A block that
  * holds lessons is never it: inside School the lesson, task or free period is.
  */
+/** A block the person already finished: it stays in the plan as history, not as something running. */
+const isDone = (b: Block): boolean => b.locked === true && b.reason === 'Done.';
+
 export function currentBlock(blocks: Block[], now: number): Block | undefined {
-  return blocks.find((b) => b.start <= now && now < b.end && RUNNABLE.includes(b.kind) && !b.container);
+  return blocks.find((b) => b.start <= now && now < b.end && RUNNABLE.includes(b.kind) && !b.container && !isDone(b));
 }
 
 /** Minutes spent on each goal since Monday, from what was actually done. */
@@ -122,7 +125,7 @@ export function runOver(state: State, now: number, minutes: number): State {
 /** The movable block that ended in the last half hour, for a late "still on this?". */
 export function lastEnded(blocks: Block[], now: number): Block | undefined {
   return [...blocks]
-    .filter((b) => RUNNABLE.includes(b.kind) && !b.container && b.end <= now && now - b.end <= 30)
+    .filter((b) => RUNNABLE.includes(b.kind) && !b.container && !isDone(b) && b.end <= now && now - b.end <= 30)
     .sort((a, b) => b.end - a.end)[0];
 }
 

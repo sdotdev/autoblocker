@@ -57,6 +57,8 @@ export interface Task {
   estMin: number; // 0 means "use the size's default"
   actualMin: number;
   status: 'todo' | 'doing' | 'done';
+  /** Pushed: not planned on any day before this one. */
+  notBefore?: number;
 }
 
 export interface Goal {

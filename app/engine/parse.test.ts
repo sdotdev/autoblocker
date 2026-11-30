@@ -20,7 +20,14 @@ describe('running over', () => {
     ['ran over by half an hour', 30],
     ['oh running over by an hour', 60],
   ])('%s', (text, minutes) => {
-    expect(say(text)).toEqual({ type: 'over', minutes });
+    expect(say(text)).toMatchObject({ type: 'over', minutes });
+  });
+
+  test('it says what ran over, when it was said', () => {
+    expect(say('maths ran 20 over')).toEqual({ type: 'over', minutes: 20, what: 'maths' });
+    expect(say('mathss ran 20 ovr')).toEqual({ type: 'over', minutes: 20, what: 'mathss' });
+    expect(say('running over')).toEqual({ type: 'over', minutes: 15 });
+    expect(say("I'm running a bit late")).toEqual({ type: 'over', minutes: 15 });
   });
 
   test('is capped, so a typo cannot move the whole day', () => {
@@ -48,7 +55,7 @@ describe('done, unfinished and cancelled', () => {
   test('cancelled', () => {
     expect(say('history was cancelled')).toEqual({ type: 'cancel', what: 'history' });
     expect(say('cancel science')).toEqual({ type: 'cancel', what: 'science' });
-    expect(say('no maths today')).toEqual({ type: 'cancel', what: 'maths' });
+    expect(say('no maths today')).toEqual({ type: 'cancel', what: 'maths', day: MON });
   });
 
   test('"didn\'t finish" is never taken for running over', () => {
