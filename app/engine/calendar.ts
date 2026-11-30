@@ -383,7 +383,7 @@ export function calendar(state: State, now: number, shift: number, wide: boolean
   const setup = !state.anchors.some((a) => a.type !== 'other');
   // A week opens on its earliest block, so nothing sits above the fold unseen, unless now is far below it.
   const weekOpen = wide && days.length > 1;
-  const aim = weekOpen ? (nowTop >= 0 && shift === 0 && nowTop - firstTop > 30 ? nowTop : firstTop) : shift === 0 && nowTop >= 0 ? nowTop : firstTop;
+  const aim = weekOpen ? (nowTop >= 0 && shift === 0 && (nowTop < firstTop || nowTop - firstTop > 30) ? nowTop : firstTop) : shift === 0 && nowTop >= 0 ? nowTop : firstTop;
   const wanted = Math.max(0, aim - (weekOpen ? 1 : 2));
   // The grid opens on the edge of a block, so a short one is never half hidden at the top.
   const edges = days.flatMap((c) => [...c.containers.flatMap((x) => x.kids), ...c.blocks]).filter((k) => k.pressable).flatMap((k) => [k.abs, rem(k.abs + k.height)]);

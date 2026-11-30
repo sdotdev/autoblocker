@@ -1,7 +1,7 @@
 {
   "$schema": ".exact/checkout/scripts/app.schema.json",
   "name": "Auto Time-Blocker",
-  "short_name": "Auto Time-Blocker",
+  "short_name": "Time-Blocker",
   "id": "com.autoblocker.timeblocker",
   "start_url": "/",
   "display": "standalone",

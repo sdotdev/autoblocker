@@ -156,7 +156,7 @@ export function applyEntry(state: State, e: Entry, now: number): Applied {
         // Lessons typed earlier on their own now sit inside it.
         anchor.lessons = inside.map((a) => ({ id: a.id, title: a.title, days: sameSet(a.days, standalone) ? undefined : a.days, startMin: a.startMin, endMin: a.endMin }));
         anchors = anchors.filter((a) => !inside.includes(a));
-        absorbed = ` ${andList(inside.map((a) => a.title))} ${inside.length === 1 ? 'is' : 'are'} now inside it as ${inside.length === 1 ? 'a lesson' : 'lessons'}.`;
+        absorbed = ` ${andList(inside.map((a) => a.title))} ${inside.length === 1 ? 'is' : 'are'} now inside it as ${inside.length === 1 ? 'a lesson' : 'lessons'}`;
       }
       anchors = [...anchors, anchor];
       const every = standalone.length === 7 ? 'every day' : container || e.kind !== 'other' ? daysLabel(standalone) : `every ${daysLabel(standalone)}`;
