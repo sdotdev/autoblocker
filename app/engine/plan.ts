@@ -384,7 +384,10 @@ export function plan(day: number, rules: Rules, tasks: Task[], now: number, ctx:
     return { fixed, through, windows, containers, windowEnd: windStart, shrunk };
   };
 
-  const pool = sortTasks(tasks.filter((t) => t.status !== 'done' && !running.has(t.id)));
+  const open = tasks.filter((t) => t.status !== 'done' && !running.has(t.id));
+  // A pushed task waits for its day; it is carried forward like any task that did not fit.
+  const waiting = (t: Task) => t.notBefore !== undefined && t.notBefore > day;
+  const pool = sortTasks(open.filter((t) => !waiting(t)));
   const lockedTaskMinutes = locked.filter((b) => b.kind === 'task').reduce((s, b) => s + (b.end - b.start), 0);
 
   const attempt = (stage: number) => {
@@ -474,7 +477,16 @@ export function plan(day: number, rules: Rules, tasks: Task[], now: number, ctx:
     stage += 1;
     result = attempt(stage);
   }
-  const { lay, gaps, placed, deferred } = result;
+  const { lay, gaps, placed } = result;
+  const deferred = [
+    ...result.deferred,
+    ...open.filter(waiting).map((t): Deferral => ({
+      taskId: t.id,
+      minutes: remainingMinutes(t, c.remaining[t.id]),
+      why: 'spread',
+      reason: `Pushed to ${dayLabel(t.notBefore!, day)}.`,
+    })),
+  ];
 
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const prevById = new Map(c.previous.map((b) => [b.id, b]));

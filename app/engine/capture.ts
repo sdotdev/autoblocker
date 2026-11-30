@@ -5,8 +5,19 @@
 // that would break a rule (the gym during school) is refused with the reason and
 // the earliest time that works, never half done.
 
-import { parse, type Intent } from './parse.ts';
+import { answer } from './ask.ts';
+import { conflict } from './conflict.ts';
+import { applyDelete, applyEarly, applyMove, applyRename, applyResize, applySize, applySkip } from './edit-apply.ts';
+import type { Applied, Intent, ParseContext } from './intent.ts';
+import { isContainerName, original } from './lexicon.ts';
+import { best } from './match.ts';
+import { parse, parseLegacy } from './parse.ts';
 import { DEFAULT_MINUTES, activeDay } from './plan.ts';
+import { containersFirst, reportLines, type Item } from './report.ts';
+import { applyEntry, applyGoal, applyTravel } from './schedule-apply.ts';
+import { looksLikeSlot } from './schedule-input.ts';
+import { applySetting } from './settings-input.ts';
+import { splitInput } from './split.ts';
 import {
   addHomework,
   cancel,
@@ -19,31 +30,21 @@ import {
   type State,
 } from './state.ts';
 import { at, clock12, dayLabel, minuteOf, minutesText } from './time.ts';
-import type { Anchor, Block, Category } from './types.ts';
+import type { Anchor, Block } from './types.ts';
+import { norm } from './when.ts';
 
 export interface CaptureResult {
   state: State;
+  /** One line per thing it did or refused, joined with newlines. */
   message: string;
   /** False when nothing was done: the message says why. */
   ok: boolean;
-}
-
-const STOP = new Set(['the', 'and', 'for', 'with', 'my', 'a', 'an', 'to', 'of', 'in', 'on', 'at', 'class', 'lesson']);
-const words = (s: string): string[] => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !STOP.has(w));
-
-/** How well a phrase names a title: shared words, or one a prefix of the other ("maths" and "mathematics"). */
-function score(what: string, title: string): number {
-  const a = words(what);
-  const b = words(title);
-  return a.filter((w) => b.some((x) => x === w || x.startsWith(w) || w.startsWith(x))).length;
-}
-
-function best<T>(items: T[], what: string, titleOf: (x: T) => string): T | undefined {
-  const ranked = items
-    .map((x) => ({ x, n: score(what, titleOf(x)) }))
-    .filter((r) => r.n > 0)
-    .sort((p, q) => q.n - p.n || titleOf(p.x).length - titleOf(q.x).length);
-  return ranked[0]?.x;
+  /** True when this changed the plan, so Undo has something to put back. Questions leave it false. */
+  canUndo: boolean;
+  /** The message split at its line breaks, for a screen that wants rows. */
+  lines: string[];
+  /** For "show friday": days from today the screen should move to. */
+  shift?: number;
 }
 
 function when(b: Block, today: number, rules: State['rules']): string {
@@ -55,29 +56,6 @@ const upper = (s: string) => (s === '' ? s : s[0].toUpperCase() + s.slice(1));
 
 function notesOf(state: State): string {
   return state.notes.length > 0 ? ` ${state.notes[0]}` : '';
-}
-
-/** What stops a thing at a fixed time: a lesson, a fixed block, school's free periods, sleep, the past. */
-function conflict(state: State, day: number, from: number, to: number, category: Category, now: number): string | null {
-  if (day === activeDay(now, state.rules) && from < now - 5 && to <= now) return 'That time has already passed.';
-  const mine = state.blocks.filter((b) => b.start < to && b.end > from);
-  for (const b of mine) {
-    if (b.sourceId === 'sleep') return 'That is after lights-out. Sleep stays protected.';
-    if (b.kind === 'lesson' || (b.kind === 'anchor' && !b.container)) {
-      return `You are in ${b.label} then, from ${clock12(b.start)} to ${clock12(b.end)}.`;
-    }
-  }
-  const school = mine.find((b) => b.container);
-  if (school) {
-    const anchor = state.anchors.find((a) => a.id === school.sourceId);
-    const after = school.end + (anchor?.travelAfter ?? 0);
-    if ((anchor?.inside ?? 'busy') !== 'any') {
-      return category === 'study' && anchor?.inside === 'study'
-        ? null
-        : `That is during ${school.label}, which ends at ${clock12(school.end)}. The earliest outside it is ${clock12(after)}.`;
-    }
-  }
-  return null;
 }
 
 function addEvent(state: State, title: string, day: number, startMin: number, minutes: number, now: number): State {
@@ -102,14 +80,17 @@ function placed(state: State, taskId: string, now: number): Block | undefined {
   return state.blocks.find((b) => b.sourceId === taskId && b.kind === 'task' && !b.locked && b.end > now);
 }
 
-function run(state: State, intent: Intent, now: number, raw: string): CaptureResult {
+function run(state: State, intent: Intent, now: number, raw: string): Applied {
   const day = activeDay(now, state.rules);
-  const nothing = (message: string): CaptureResult => ({ state, message, ok: false });
+  const nothing = (message: string): Applied => ({ state, message, ok: false });
   const subjects = subjectsOf(state);
 
   switch (intent.type) {
     case 'empty':
       return nothing('Tell me what changed, like "gym at 6" or "didn\'t finish the essay".');
+
+    case 'unclear':
+      return nothing(intent.message);
 
     case 'over': {
       const cur = currentBlock(state.blocks, now) ?? lastEnded(state.blocks, now);
@@ -168,10 +149,11 @@ function run(state: State, intent: Intent, now: number, raw: string): CaptureRes
     }
 
     case 'cancel': {
-      const today = state.blocks.filter(
-        (b) => (b.kind === 'anchor' || b.kind === 'lesson') && !b.container && activeDay(b.start, state.rules) >= day && b.end > now,
+      // Whole school days count too: "school was cancelled" takes its lessons with it.
+      const coming = state.blocks.filter(
+        (b) => (b.kind === 'anchor' || b.kind === 'lesson') && activeDay(b.start, state.rules) >= day && b.end > now,
       );
-      const hit = best(today, intent.what, (b) => b.label);
+      const hit = best(coming, intent.what, (b) => b.label);
       if (!hit) return nothing(`I could not find "${intent.what}" coming up.`);
       const next = cancel(state, hit.id, now);
       return { state: next, ok: true, message: `${hit.label} is off. The time is yours.${notesOf(next)}` };
@@ -220,6 +202,13 @@ function run(state: State, intent: Intent, now: number, raw: string): CaptureRes
     case 'task': {
       const subject = subjects.find((s) => raw.toLowerCase().includes(s)) ?? '';
       const due = intent.due ?? day + 1;
+      // The same words again are the same task: update it rather than list it twice.
+      const twin = state.tasks.find((t) => t.status !== 'done' && t.title.toLowerCase() === intent.title.toLowerCase());
+      if (twin) {
+        const tasks = state.tasks.map((t) => (t.id === twin.id ? { ...t, due: intent.due ?? t.due, size: intent.plain ? t.size : intent.size } : t));
+        const next = reflow({ ...state, tasks }, now, `${twin.title} was updated`);
+        return { state: next, ok: true, message: `"${twin.title}" is already on your list, so I updated it${intent.due === null ? '' : `: due ${dayLabel(due, day)}`}.` };
+      }
       const next = addHomework(
         state,
         {
@@ -235,13 +224,44 @@ function run(state: State, intent: Intent, now: number, raw: string): CaptureRes
       );
       const b = placed(next, `t${state.nextId}`, now);
       const dueText = intent.due === null ? '' : `, due ${dayLabel(due, day)}`;
+      const why = intent.plain ? ' (I did not recognise it as anything else)' : '';
       return {
         state: next,
         ok: true,
         message: b
-          ? `Added "${intent.title}"${dueText}. First slot: ${when(b, day, state.rules)}.`
-          : `Added "${intent.title}"${dueText}. It will be planned when there is room.`,
+          ? `Added "${intent.title}"${why ? ' as a task' : ''}${dueText}${why}. First slot: ${when(b, day, state.rules)}.`
+          : `Added "${intent.title}"${why ? ' as a task' : ''}${dueText}${why}. It will be planned when there is room.`,
       };
+    }
+
+    case 'entry':
+      return applyEntry(state, intent, now);
+    case 'travel':
+      return applyTravel(state, intent, now);
+    case 'goal':
+      return applyGoal(state, intent, now);
+    case 'setting':
+      return applySetting(state, intent, now);
+    case 'ask':
+      return answer(state, intent, now);
+    case 'rename':
+      return applyRename(state, intent, now);
+    case 'skip':
+      return applySkip(state, intent, now);
+    case 'early':
+      return applyEarly(state, intent, now);
+    case 'delete':
+      return applyDelete(state, intent, now);
+    case 'move':
+      return applyMove(state, intent, now);
+    case 'resize':
+    case 'size': {
+      const r = intent.type === 'resize' ? applyResize(state, intent, now) : applySize(state, intent, now);
+      // "revision takes 2 hours" with no such thing yet is a new task, not an edit.
+      if (!r.ok && intent.soft && r.message.startsWith('I could not find')) {
+        return run(state, parseLegacy(raw, contextOf(state, now)), now, raw);
+      }
+      return r;
     }
   }
 }
@@ -255,12 +275,77 @@ function subjectsOf(state: State): string[] {
   return [...new Set(names.map((n) => n.toLowerCase().trim()).filter((n) => n !== ''))];
 }
 
+const contextOf = (state: State, now: number): ParseContext => ({
+  day: activeDay(now, state.rules),
+  nowMin: minuteOf(now),
+  subjects: subjectsOf(state),
+  hosts: state.anchors
+    .filter((a) => a.date === undefined && ((a.lessons?.length ?? 0) > 0 || isContainerName(a.title)))
+    .map((a) => ({ days: a.days, startMin: a.startMin, endMin: a.endMin, lessons: (a.lessons ?? []).map((l) => l.title.toLowerCase()) })),
+});
+
+/** Put back the capitals the person typed in names. */
+function cased(intent: Intent, raw: string): Intent {
+  switch (intent.type) {
+    case 'entry':
+    case 'goal':
+    case 'task':
+    case 'event':
+    case 'now':
+      return { ...intent, title: original(raw, intent.title) };
+    case 'rename':
+      return { ...intent, to: original(raw, intent.to, true) };
+    default:
+      return intent;
+  }
+}
+
 export function capture(state: State, text: string, now: number): CaptureResult {
-  const intent = parse(text, { day: activeDay(now, state.rules), nowMin: minuteOf(now), subjects: subjectsOf(state) });
-  const result = run(state, intent, now, text);
-  if (!result.ok) return result;
-  // Keep what it was, so one tap puts it back.
-  return { ...result, state: { ...result.state, undo: JSON.stringify({ ...state, undo: '' }) } };
+  const base = contextOf(state, now);
+  const clauses = splitInput(text);
+  if (clauses.length === 0) clauses.push({ text });
+  // A paste with day headers, or two or more lines of "name days time-range", is a timetable.
+  const timetable = clauses.some((c) => c.days) || clauses.filter((c) => looksLikeSlot(norm(c.text))).length >= 2;
+
+  let items: Item[] = clauses.map((c) => ({ said: c.text.trim(), intent: cased(parse(c.text, { ...base, carry: c.days, timetable }), c.text) }));
+  if (timetable) {
+    // In a timetable, a line that is not a lesson is skipped and quoted, not turned into a task.
+    items = items.map((x) =>
+      x.intent.type === 'task' && x.intent.plain
+        ? { ...x, intent: { type: 'unclear', message: 'I could not read a day and a time in that line, so I left it out.' } as Intent }
+        : x,
+    );
+  }
+  // "travel 20 min" after a block belongs to that block.
+  const merged: Item[] = [];
+  for (const x of items) {
+    const prev = merged[merged.length - 1];
+    if (x.intent.type === 'travel' && prev?.intent.type === 'entry' && (x.intent.what === '' || norm(prev.intent.title).includes(x.intent.what))) {
+      prev.intent = { ...prev.intent, travel: x.intent.minutes };
+    } else merged.push(x);
+  }
+  items = containersFirst(merged);
+
+  let cur = state;
+  for (const x of items) {
+    x.result = run(cur, x.intent, now, x.said);
+    if (x.result.ok) cur = x.result.state;
+  }
+
+  const ok = items.some((x) => x.result!.ok);
+  const out = reportLines(items, cur);
+  const changed = cur !== state;
+  const shift = [...items].reverse().find((x) => x.result!.shift !== undefined)?.result!.shift;
+  // Keep what it was, so one tap puts it all back. A refused or answered sentence leaves nothing to undo.
+  const next = changed ? { ...cur, undo: JSON.stringify({ ...state, undo: '' }) } : ok ? cur : state;
+  return {
+    state: next,
+    message: out.join('\n'),
+    ok,
+    canUndo: changed,
+    lines: out.join('\n').split('\n'),
+    ...(shift === undefined ? {} : { shift }),
+  };
 }
 
 /** Put back what the last typed change replaced. */
