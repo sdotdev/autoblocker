@@ -16,5 +16,19 @@
     "store": {
       "web": "0"
     }
+  },
+  "verify": {
+    "accept": [
+      {
+        "finding": "target",
+        "node": "block-*",
+        "why": "A block scrolled half out of view at the edge of the grid keeps its full tap target; the check counts only the part still visible."
+      },
+      {
+        "finding": "overlap",
+        "node": "block-*",
+        "why": "The hover preview is a transient tooltip that floats over the blocks beside the one under the pointer; covering them is its job. It carries pointer-events none, so it never takes a press."
+      }
+    ]
   }
 }

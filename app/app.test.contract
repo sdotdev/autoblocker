@@ -8,6 +8,21 @@ test "a first launch asks for the timetable and offers the bar"
   expect tree has "setup"
   expect tree has "composer"
   expect text "title" == "Today"
+  expect text "welcome-title" == "Plan your week around school"
+
+test "a first launch shows five sentences the bar understands, and one fills the bar"
+  epoch "2026-11-30T10:00:00Z"
+  time-zone "UTC"
+  clock data
+  expect tree has "example-0"
+  expect tree has "example-4"
+  tap "example-2"
+  expect state draft == "history reading by Wednesday"
+  expect state typing == true
+  tap "send"
+  clock data
+  clock settle
+  expect tree missing "example-0"
 
 test "School is one block with its lessons inside it, and the free period says what it allows"
   epoch "2026-11-30T10:00:00Z"
@@ -1039,3 +1054,300 @@ test "a fresh start is one tap and leaves nothing marked late"
   back
   clock settle
   expect tree has "composer"
+
+test "hovering a block on a wide window previews it, and clicking opens the panel instead"
+  epoch "2026-11-30T10:00:00Z"
+  time-zone "UTC"
+  size 1280x860
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
+  tap "anchor-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
+  back
+  clock settle
+  expect tree missing "peek"
+  tap "block-lesson:l2:20787" hover
+  clock +400
+  expect tree has "peek"
+  expect text "peek-label" == "English"
+  expect text "peek-kind" == "Lesson"
+  expect text "peek-when" == "9:45 am to 10:45 am"
+  expect text "peek-part" == "Part of School"
+  expect text "peek-reason" == "English is a fixed lesson inside School."
+  tap "block-lesson:l2:20787"
+  clock settle
+  expect tree has "panel"
+  expect tree missing "peek"
+  expect text "why-kind" == "Lesson"
+  expect text "why-part" == "Part of School"
+
+test "a preview waits a moment, so crossing the week does not flash one at every block"
+  epoch "2026-11-30T10:00:00Z"
+  time-zone "UTC"
+  size 1280x860
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
+  tap "anchor-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
+  back
+  clock settle
+  tap "block-lesson:l2:20787" hover
+  clock +50
+  expect tree missing "peek"
+  clock +300
+  expect tree has "peek"
+
+test "Escape closes the details panel, then nothing else is in the way"
+  epoch "2026-11-30T10:00:00Z"
+  time-zone "UTC"
+  size 1280x860
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
+  tap "anchor-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
+  back
+  clock settle
+  tap "block-lesson:l2:20787"
+  clock settle
+  expect tree has "panel"
+  type "block-lesson:l2:20787" key "Escape"
+  clock settle
+  expect tree missing "panel"
+
+test "the keys: slash goes to the bar, the arrows move the week, T returns to today"
+  epoch "2026-11-30T10:00:00Z"
+  time-zone "UTC"
+  size 1280x860
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
+  tap "anchor-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
+  back
+  clock settle
+  expect state typing == false
+  type "app" key "/"
+  expect state typing == true
+  type "composer" key "Escape"
+  expect state typing == false
+  type "app" key "ArrowRight"
+  clock data
+  expect text "title" == "Next week"
+  type "app" key "ArrowLeft"
+  clock data
+  expect text "title" == "This week"
+  type "app" key "ArrowRight"
+  clock data
+  type "app" key "t"
+  clock data
+  expect text "title" == "This week"
+  expect state shift == 0
+
+test "the week can be narrowed to one day, and Week brings it back"
+  epoch "2026-11-30T10:00:00Z"
+  time-zone "UTC"
+  size 1280x860
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
+  tap "anchor-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
+  back
+  clock settle
+  expect tree has "col-4"
+  tap "head-2"
+  clock settle
+  expect tree has "col-2"
+  expect tree missing "col-4"
+  expect text "title" == "Wednesday"
+  tap "next"
+  clock data
+  expect text "title" == "Thursday"
+  tap "view-week"
+  clock settle
+  expect tree has "col-4"
+
+test "on a phone a long press gives a quick look at a block without leaving the day"
+  epoch "2026-11-30T10:00:00Z"
+  time-zone "UTC"
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
+  tap "anchor-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
+  back
+  clock settle
+  tap "block-lesson:l2:20787" contextmenu
+  clock settle
+  expect text "quick-label" == "English"
+  expect text "quick-reason" == "English is a fixed lesson inside School."
+  tap "quick-open"
+  clock settle
+  expect text "why-label" == "English"
+  expect text "why-kind" == "Lesson"
+
+test "the +15 and +30 buttons live in the Now card, not over the day"
+  epoch "2026-11-30T10:00:00Z"
+  time-zone "UTC"
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
+  tap "anchor-save"
+  clock data
+  clock settle
+  tap "add-lesson"
+  clock settle
+  type "le-title" "English"
+  type "le-start" "09:45"
+  type "le-end" "10:45"
+  tap "lesson-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
+  back
+  clock settle
+  expect tree has "now-card"
+  expect tree has "chip-0"
+  expect tree has "chip-1"
+  tap "chip-0"
+  clock data
+  clock settle
+  expect text "line" == "Until 11:00 am · 1 h left"
+
+test "saying show friday moves the day there"
+  epoch "2026-11-30T10:00:00Z"
+  time-zone "UTC"
+  clock data
+  tap "setup"
+  clock settle
+  tap "empty-add-anchor"
+  clock settle
+  type "an-title" "School"
+  type "an-start" "08:30"
+  type "an-end" "15:30"
+  type "an-travel" "20"
+  tap "anchor-save"
+  clock data
+  clock settle
+  tap "anchor-cancel"
+  clock settle
+  back
+  clock settle
+  type "composer" "show friday"
+  tap "send"
+  clock data
+  clock settle
+  expect state shift == 4
+  expect text "title" == "Friday"

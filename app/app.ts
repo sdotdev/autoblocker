@@ -136,8 +136,18 @@ const sources: Sources = {
   say: ([now, text], _store, storage) =>
     use(storage, async (db) => {
       const r = capture(await current(db, now), text, now);
-      if (r.ok) await save(db, await syncReminders(r.state, now));
-      return { ok: r.ok, message: r.message, canUndo: r.ok && r.state.undo !== '' };
+      // Questions and "show friday" answer without changing anything, so there is nothing to save.
+      if (r.ok && r.canUndo) await save(db, await syncReminders(r.state, now));
+      // Beyond ok, message and canUndo: `lines` (the message one row per thing, in order) and `shift`
+      // (days from today to move the calendar to, only for "show friday" and "go to tomorrow").
+      const out: { ok: boolean; message: string; canUndo: boolean; lines: string[]; shift: number | null } = {
+        ok: r.ok,
+        message: r.message,
+        canUndo: r.canUndo,
+        lines: r.lines,
+        shift: r.shift ?? null,
+      };
+      return out;
     }),
   undoLast: ([now], _store, storage) => use(storage, (db) => change(db, now, (s) => undo(s, now))),
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { MON, RULES, SCHOOL_DAY, TUE, at } from './fixtures.ts';
+import { GYM, MON, RULES, SCHOOL_DAY, TUE, at } from './fixtures.ts';
 import { HOUR_REM, calendar, hueOf } from './calendar.ts';
 import { addHomework, emptyState, reflow, type State } from './state.ts';
 import { weekday as weekdayOf } from './time.ts';
@@ -195,5 +195,77 @@ describe('a narrow week column', () => {
     expect(wide.title).toBe('This week');
     expect(wide.dateText).toBe('30 Nov – 6 Dec');
     expect(calendar(week(), T(MON, '10:00'), 7, true).title).toBe('Next week');
+  });
+});
+
+describe('what a block says about itself, for the preview and the panel', () => {
+  const c = calendar(week(), T(MON, '10:00'), 0, false);
+  const school = c.days[0].containers[0];
+  const english = school.kids.find((k) => k.label === 'English')!;
+
+  test('a lesson names its kind, its times, the block it is part of and why it is there', () => {
+    expect(english.kindText).toBe('Lesson');
+    expect(english.when).toBe('9:45 am to 10:45 am');
+    expect(english.long).toBe('9:45 am to 10:45 am · 1 h');
+    expect(english.short).toBe('9:45');
+    expect(english.part).toBe('Part of School');
+    expect(english.reason).toBe('English is a fixed lesson inside School.');
+  });
+
+  test('a free period and a homework block name themselves too', () => {
+    const free = school.kids.find((k) => k.tone === 'free' && k.height > 2)!;
+    expect(free.kindText).toBe('Free period');
+    expect(free.part).toBe('Part of School');
+    expect(school.kids.find((k) => k.tone === 'task')!.kindText).toBe('Homework');
+  });
+
+  test('the container has its own words, and every block is in the index to look up by id', () => {
+    expect(school.kindText).toBe('Block');
+    expect(school.when).toBe('8:30 am to 3:30 pm');
+    expect(c.index.some((k) => k.id === school.id)).toBe(true);
+    expect(c.index.some((k) => k.id === english.id)).toBe(true);
+  });
+
+  test('a block is placed from the top of its column whether or not it sits inside a block', () => {
+    expect(english.abs).toBeCloseTo((9 * 60 + 45 - 7 * 60) * PER_MIN, 2);
+    expect(english.top).toBeCloseTo(75 * PER_MIN, 2);
+  });
+});
+
+describe('the first launch, and the weekend', () => {
+  test('with nothing set up and nothing planned the day is empty, and the grid opens at the top', () => {
+    const c = calendar(reflow({ ...emptyState(RULES) }, T(MON, '10:00')), T(MON, '10:00'), 0, false);
+    expect(c.setup).toBe(true);
+    expect(c.empty).toBe(true);
+  });
+
+  test('a one-off is not a timetable: the planner still asks for school, but the day is no longer empty', () => {
+    const s = reflow({ ...emptyState(RULES), anchors: [GYM] }, T(MON, '10:00'));
+    const c = calendar(s, T(MON, '10:00'), 0, false);
+    expect(c.setup).toBe(true);
+    expect(c.empty).toBe(false);
+  });
+
+  test('a weekend day you pick is drawn on a wide window even when nothing is on it', () => {
+    const c = calendar(week(), T(MON, '10:00'), 5, true); // Saturday
+    expect(c.days.map((d) => d.dow)).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
+    expect(c.days.find((d) => d.isSelected)!.dow).toBe('Sat');
+  });
+
+  test('the day picked is named whatever the width, for a wide window showing one day', () => {
+    const c = calendar(week(), T(MON, '10:00'), 2, true);
+    expect(c.dayTitle).toBe('Wednesday');
+    expect(c.dayText).toBe('2 December');
+    expect(c.nowRem).toBeCloseTo(3 * HOUR_REM, 2); // 10:00 is three hours into a day that starts at 7
+  });
+});
+
+describe('where the grid opens', () => {
+  test('on the edge of a block, so no short block is cut in half at the top of the screen', () => {
+    for (const hhmm of ['09:40', '10:00', '11:10', '13:20']) {
+      const c = calendar(week(T(MON, hhmm)), T(MON, hhmm), 0, true);
+      const edges = c.days.flatMap((d) => [...d.containers.flatMap((x) => x.kids), ...d.blocks]).filter((k) => k.pressable).flatMap((k) => [k.abs, k.abs + k.height]);
+      expect(edges.some((e) => Math.abs(e - c.scrollTo) < 0.01)).toBe(true);
+    }
   });
 });

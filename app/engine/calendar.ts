@@ -21,7 +21,7 @@ const THIN = 0.5;
 /** Sideways room a nested block leaves at its parent's right edge. */
 const INSET = 0.375;
 /** The strip down a block's left edge that carries its name; what is inside sits beside it. */
-const SPINE = 1.375;
+const SPINE = 1.5;
 /** Blocks take exactly the room of their minutes; the small visual gap is drawn inside them. */
 const GAP = 0;
 
@@ -39,10 +39,25 @@ export interface CalKid {
   /** Which of six colours a lesson takes, the same for the same subject. */
   hue: number;
   label: string;
+  /** The time, as short as the column needs: a range with its length, or just the range in a narrow week. */
   sub: string;
+  /** The start alone ("9:45"), for a column too narrow for a range. */
+  short: string;
+  /** The range and its length, whatever the column. */
+  long: string;
+  /** "9:45 am to 10:45 am". */
+  when: string;
+  /** What kind of thing it is, in words: Lesson, Homework, Free period. */
+  kindText: string;
+  /** Why it is where it is, in the planner's words. */
+  reason: string;
+  /** "Part of School" for what sits inside a block, otherwise empty. */
+  part: string;
   /** Minutes into the day, to sort the agenda. */
   order: number;
   top: number;
+  /** rem from the top of the day's column, whatever it sits inside. */
+  abs: number;
   height: number;
   left: number;
   right: number;
@@ -60,6 +75,9 @@ export interface CalBox {
   id: string;
   label: string;
   sub: string;
+  when: string;
+  kindText: string;
+  reason: string;
   top: number;
   height: number;
   state: string;
@@ -107,6 +125,8 @@ export interface Calendar {
   days: CalDay[];
   /** The seven date chips for the week, always. */
   strip: CalDay[];
+  /** Every block drawn on the days shown, containers included, to look one up by id. */
+  index: CalKid[];
   focus: string;
   line: string;
   /** How far through the block in progress, 0 to 1, and what is left of it. */
@@ -115,12 +135,17 @@ export interface Calendar {
   /** The kind of thing it is (lesson, task, free, sleep...), to colour the card. */
   nowTone: string;
   nowHue: number;
+  /** rem from the top of the grid to now on the days shown, or -1 when none of them is today. */
+  nowRem: number;
   /** Which of the strip's seven chips is selected. */
   selIndex: number;
   /** The time now, for the marker on the grid. */
   nowText: string;
   /** "30 November" and "Monday", for the title. */
   dateText: string;
+  /** The day picked, whatever the width: "Today" or "Thursday", and "3 December". */
+  dayTitle: string;
+  dayText: string;
   weekday: string;
   currentId: string;
   sleeping: boolean;
@@ -129,6 +154,8 @@ export interface Calendar {
   tomorrowReady: boolean;
   tomorrowCount: number;
   setup: boolean;
+  /** Nothing is set up and nothing is planned: the first launch. */
+  empty: boolean;
 }
 
 const hourLabel = (h: number): string => {
@@ -164,6 +191,17 @@ function toneOf(b: Block, state: State): string {
   return 'quiet';
 }
 
+function kindTextOf(b: Block, tone: string): string {
+  if (b.container) return 'Block';
+  if (tone === 'lesson') return 'Lesson';
+  if (tone === 'event') return 'Event';
+  if (tone === 'free') return 'Free period';
+  if (tone === 'task') return 'Homework';
+  if (tone === 'goal') return 'Goal';
+  if (b.kind === 'rest') return 'Rest';
+  return b.label.startsWith('Travel') ? 'Travel' : 'Break';
+}
+
 const range = (b: Block) => `${clock12(b.start)} to ${clock12(b.end)}`;
 
 /** "9:45–10:45": all a narrow week column has room for. */
@@ -192,6 +230,9 @@ export function dayColumn(state: State, day: number, now: number, narrow = false
 
   const kidOf = (b: Block, from: number, start = b.start, end = b.end, left = 0, right = 0): CalKid => {
     const tone = toneOf(b, state);
+    const parent = b.parentId === undefined ? undefined : all.find((x) => x.id === b.parentId);
+    const when = `${clock12(start)} to ${clock12(end)}`;
+    const long = `${when} · ${minutesText(end - start)}`;
     const height = Math.max(THIN, rem((end - start) * PER_MIN - GAP));
     return {
       id: b.id,
@@ -203,8 +244,15 @@ export function dayColumn(state: State, day: number, now: number, narrow = false
         b.kind === 'free'
           ? b.reason.includes('Only study') ? (narrow ? 'study only' : 'Free · study only') : narrow ? 'any' : 'Free'
           : narrow ? brief(b) : `${range(b)} · ${minutesText(b.end - b.start)}`,
+      short: clock12(start).replace(/ [ap]m$/, ''),
+      long,
+      when,
+      kindText: kindTextOf(b, tone),
+      reason: b.reason,
+      part: parent ? `Part of ${parent.label}` : '',
       order: start - at(day, 0),
       top: rem((start - from) * PER_MIN),
+      abs: rem((start - origin) * PER_MIN),
       height,
       left,
       right,
@@ -244,6 +292,9 @@ export function dayColumn(state: State, day: number, now: number, narrow = false
       id: b.id,
       label: b.label,
       sub: `${range(b)} · ${minutesText(b.end - b.start)}`,
+      when: range(b),
+      kindText: 'Block',
+      reason: b.reason,
       top: rem((b.start - origin) * PER_MIN),
       height: rem((b.end - b.start) * PER_MIN - GAP),
       state: stateOf(b, now),
@@ -292,7 +343,8 @@ export function calendar(state: State, now: number, shift: number, wide: boolean
 
   const strip = [0, 1, 2, 3, 4, 5, 6].map((i) => col(monday + i));
   const weekdays = strip.slice(0, 5);
-  const weekend = strip.slice(5).filter((c) => c.flat.some((k) => k.tone !== 'free'));
+  // A weekend day is drawn when something is on it, or when it is the day picked.
+  const weekend = strip.slice(5).filter((c) => c.isSelected || c.flat.some((k) => k.tone !== 'free'));
   const days = wide ? [...weekdays, ...weekend] : [strip.find((c) => c.isSelected) ?? col(selected)];
 
   const hours: Hour[] = [];
@@ -302,7 +354,13 @@ export function calendar(state: State, now: number, shift: number, wide: boolean
   const nowTop = strip.find((c) => c.isToday)?.nowTop ?? -1;
   const first = days.flatMap((c) => c.flat).filter((k) => k.tone !== 'free').sort((a, b) => a.order - b.order)[0];
   const firstTop = first ? rem((first.order - startMin) * PER_MIN) : 0;
-  const scrollTo = Math.max(0, (shift === 0 && nowTop >= 0 ? nowTop : firstTop) - 2);
+  // A one-off (the gym at six) is not a timetable: school or work is what the planner is waiting for.
+  const setup = !state.anchors.some((a) => a.type !== 'other');
+  const wanted = Math.max(0, (shift === 0 && nowTop >= 0 ? nowTop : firstTop) - 2);
+  // The grid opens on the edge of a block, so a short one is never half hidden at the top.
+  const edges = days.flatMap((c) => [...c.containers.flatMap((x) => x.kids), ...c.blocks]).filter((k) => k.pressable).flatMap((k) => [k.abs, rem(k.abs + k.height)]);
+  const snapped = edges.filter((e) => e <= wanted + 2 && e >= wanted - 4).sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted));
+  const scrollTo = setup && !first ? 0 : snapped.length > 0 ? snapped[0] : wanted;
 
   const cur = currentBlock(state.blocks, now);
   const here = state.blocks.find((b) => b.start <= now && now < b.end && b.sourceId !== 'wake' && !b.container);
@@ -353,15 +411,26 @@ export function calendar(state: State, now: number, shift: number, wide: boolean
     scrollTo,
     days,
     strip,
+    index: days.flatMap((c) => [
+      ...c.containers.map((x): CalKid => ({
+        id: x.id, kind: 'anchor', tone: 'school', hue: 0, label: x.label, sub: x.sub, short: '', long: x.sub, when: x.when,
+        kindText: x.kindText, reason: x.reason, part: '', order: 0, top: x.top, abs: x.top, height: x.height, left: 0, right: 0,
+        state: x.state, locked: true, showLabel: true, showTime: true, pressable: true,
+      })),
+      ...c.flat,
+    ]),
     focus,
     line,
     progress: rem(progress),
     left,
     nowTone,
     nowHue: hueOf(focus),
+    nowRem: Math.max(-1, ...days.map((c) => c.nowTop)),
     selIndex: sel < 0 ? 0 : sel,
     nowText: clock12(now).replace(/ [ap]m$/, ''),
     dateText: wide ? `${a.d} ${months[a.m - 1]} – ${z.d} ${months[z.m - 1]}` : `${civilFromDays(selected).d} ${MONTHS[civilFromDays(selected).m - 1]}`,
+    dayTitle: shift === 0 ? 'Today' : shift === 1 ? 'Tomorrow' : shift === -1 ? 'Yesterday' : dayName(selected),
+    dayText: `${civilFromDays(selected).d} ${MONTHS[civilFromDays(selected).m - 1]}`,
     weekday: dayName(selected),
     currentId: cur ? cur.id : '',
     sleeping,
@@ -369,6 +438,7 @@ export function calendar(state: State, now: number, shift: number, wide: boolean
     chips,
     tomorrowReady: previewReady,
     tomorrowCount,
-    setup: state.anchors.length === 0,
+    setup,
+    empty: setup && !strip.some((c) => c.busy),
   };
 }
